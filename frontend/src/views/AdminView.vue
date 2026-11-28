@@ -6,10 +6,10 @@
 
     <template v-else>
       <div class="section-head">
-        <h1>管理员控制台</h1>
-        <div class="tabs" style="border-bottom: none;">
-          <button :class="{ active: tab === 'benchmarks' }" @click="tab = 'benchmarks'">基准榜与评测券</button>
-          <button :class="{ active: tab === 'drafts' }" @click="tab = 'drafts'">竞技场与规则管理</button>
+        <h1>管理台</h1>
+        <div class="segmented">
+          <button :class="{ active: tab === 'benchmarks' }" @click="tab = 'benchmarks'">官模基准</button>
+          <button :class="{ active: tab === 'drafts' }" @click="tab = 'drafts'">竞技场管理</button>
         </div>
       </div>
 
@@ -18,203 +18,156 @@
 
       <!-- Live Background Tournament Progress Strip -->
       <div v-if="activeRun && (activeRun.status === 'pending' || activeRun.status === 'running')" class="progress-panel">
-        <div class="section-head" style="margin-bottom: 10px;">
-          <div style="display: flex; align-items: center; gap: 10px;">
-            <span class="pill pill--accent">统一开赛进行中</span>
-            <span style="font-weight: 600;">{{ activeRun.arena_name }} · {{ activeRun.roster_size }} 位参评模型</span>
-            <span class="mono num" style="color: var(--text-secondary);">
+        <div class="section-head" style="margin-bottom: 12px;">
+          <div style="display: flex; align-items: center; gap: 12px;">
+            <span style="font-weight: 500;">{{ activeRun.arena_name }} 统一开赛中</span>
+            <span class="mono num" style="font-size: 13px; color: var(--text-muted);">
               {{ activeRun.completed_matches }} / {{ activeRun.total_matches }} 局 ({{ activeRun.progress_pct }}%)
             </span>
           </div>
-          <button class="btn btn-sm btn-danger" @click="cancelActiveRun">取消开赛（保留原榜）</button>
+          <button class="btn btn-sm btn-danger" @click="cancelActiveRun">取消开赛</button>
         </div>
 
         <div class="progress-track">
           <div class="progress-fill" :style="{ width: activeRun.progress_pct + '%' }"></div>
         </div>
-
-        <div class="progress-meta mono num">
-          <span>当前：{{ activeRun.current_label || "调度中…" }}</span>
-          <span v-for="(pm, mkey) in activeRun.per_mode_progress" :key="mkey">
-            {{ mkey }}: {{ pm.completed }}/{{ pm.total }}
-          </span>
-        </div>
       </div>
 
-      <!-- TAB 1: Admin Benchmark Slots, Tickets & Dynamic Unified Tournament -->
-      <div v-if="tab === 'benchmarks'" class="section" style="margin-top: 28px;">
+      <!-- TAB 1: Clean Admin Benchmark Entries & Unified Tournament -->
+      <div v-if="tab === 'benchmarks'" class="section" style="margin-top: 32px;">
         <div class="section-head">
-          <div style="display: flex; align-items: center; gap: 12px;">
-            <h2>客观基准条目</h2>
-            <select v-model="selectedArena" class="select" style="width: 200px;" @change="onArenaChanged">
-              <option v-for="a in arenas" :key="a.slug" :value="a.slug">{{ a.name }}</option>
-            </select>
-          </div>
+          <select v-model="selectedArena" class="select" style="width: 220px;" @change="onArenaChanged">
+            <option v-for="a in arenas" :key="a.slug" :value="a.slug">{{ a.name }}</option>
+          </select>
+
           <div style="display: flex; gap: 8px; flex-wrap: wrap;">
-            <button class="btn" @click="showManualModal = true">手动粘贴代码</button>
-            <button class="btn" @click="showSlotModal = true">创建评测任务（发券）</button>
+            <button class="btn" @click="showManualModal = true">手动提交</button>
+            <button class="btn" @click="showSlotModal = true">发评测券</button>
             <button
               class="btn btn-primary"
               :disabled="busy || activeReadyCount === 0 || isRunActive"
               @click="openTournamentConfigModal"
             >
-              {{ isRunActive ? "统一开赛运行中…" : `配置并统一开赛（${activeReadyCount} 位已交卷）` }}
+              {{ isRunActive ? "开赛中…" : `统一开赛 (${activeReadyCount})` }}
             </button>
           </div>
         </div>
 
-        <table v-if="benchEntries.length" class="data-table">
-          <thead>
-            <tr>
-              <th>ID</th>
-              <th>标签</th>
-              <th>锁定模型 / Harness</th>
-              <th>状态与赛程</th>
-              <th>代码 / 券前缀</th>
-              <th class="right">操作</th>
-            </tr>
-          </thead>
-          <tbody>
-            <tr v-for="e in benchEntries" :key="e.id" :style="{ opacity: e.status === 'deleted' ? 0.5 : 1 }">
-              <td class="mono num">#{{ e.id }}</td>
-              <td>
-                <div style="display: flex; align-items: center; gap: 8px; font-weight: 600;">
-                  <span class="color-dot" :style="{ background: e.accent_color }"></span>
-                  {{ e.label }}
+        <div v-if="visibleBenchEntries.length" class="admin-list">
+          <div
+            v-for="e in visibleBenchEntries"
+            :key="e.id"
+            class="admin-row"
+            :class="{ 'admin-row--muted': e.status === 'deleted' }"
+          >
+            <div class="admin-row-main">
+              <span class="color-dot" :style="{ background: e.accent_color }"></span>
+              <div>
+                <div class="admin-row-title">{{ e.label }}</div>
+                <div v-if="e.model_name && !String(e.label || '').includes(e.model_name)" class="admin-row-sub">
+                  {{ e.model_name }} · {{ e.harness_name }}
                 </div>
-                <div v-if="e.rerun_of_id" class="mono" style="font-size: 11.5px; color: var(--text-secondary);">
-                  重跑自 #{{ e.rerun_of_id }}
-                </div>
-              </td>
-              <td style="color: var(--text-secondary);">
-                {{ e.model_name }} · {{ e.harness_name }} ({{ e.prompt_version }})
-              </td>
-              <td>
-                <span
-                  class="pill"
-                  :class="e.status === 'active' ? 'pill--success' : e.status === 'pending_submission' ? 'pill--warning' : 'pill--danger'"
-                >
-                  {{ statusLabel(e.status) }}
-                </span>
-                <span
-                  v-if="e.status === 'active'"
-                  class="mono"
-                  style="margin-left: 8px; font-size: 12px; color: var(--text-secondary);"
-                >
-                  {{ e.suite_progress?.status === "completed" ? `已完赛 ${e.suite_progress.completed} 局` : "待统一开赛" }}
-                </span>
-              </td>
-              <td class="mono" style="font-size: 12px; color: var(--text-secondary);">
-                {{ e.code_hash || (e.ticket_prefix ? e.ticket_prefix + "…" : "—") }}
-              </td>
-              <td class="right">
-                <div v-if="e.status === 'pending_submission'" style="display: inline-flex; gap: 8px;">
-                  <button class="btn btn-sm" :disabled="busy" @click="reissueTicket(e)">重发评测券</button>
-                  <button class="btn btn-sm btn-danger" :disabled="busy" @click="deleteOnly(e)">取消</button>
-                </div>
-                <div v-else-if="e.status === 'active'" style="display: inline-flex; gap: 8px;">
-                  <button class="btn btn-sm" :disabled="busy" @click="deleteAndRerunSlot(e)">删除并发重跑券</button>
-                  <button class="btn btn-sm btn-danger" :disabled="busy" @click="deleteOnly(e)">删除</button>
-                </div>
-                <span v-else style="font-size: 12px; color: var(--text-muted);">{{ e.delete_reason || "已作废" }}</span>
-              </td>
-            </tr>
-          </tbody>
-        </table>
+              </div>
+            </div>
+
+            <div class="admin-row-status">
+              <span class="status-dot" :class="`status-dot--${e.status}`"></span>
+              <span>{{ entryStateText(e) }}</span>
+            </div>
+
+            <div class="admin-row-actions">
+              <template v-if="e.status === 'pending_submission'">
+                <button class="btn btn-sm btn-ghost" :disabled="busy" @click="reissueTicket(e)">重发券</button>
+                <button class="btn btn-sm btn-ghost" :disabled="busy" @click="deleteOnly(e)">取消</button>
+              </template>
+              <template v-else-if="e.status === 'active'">
+                <button class="btn btn-sm btn-ghost" :disabled="busy" @click="deleteAndRerunSlot(e)">重跑</button>
+                <button class="btn btn-sm btn-ghost" :disabled="busy" @click="deleteOnly(e)">删除</button>
+              </template>
+              <span v-else class="admin-row-sub">已作废</span>
+            </div>
+          </div>
+        </div>
         <div v-else class="empty-state">
-          当前竞技场尚无管理员基准记录。点击右上角「创建评测任务（发券）」即可锁定模型型号并生成一次性评测券与提示词。
+          暂无官模基准，点击右上角「发评测券」添加模型。
         </div>
 
-        <!-- Recent Tournament Runs History -->
-        <div v-if="recentRuns.length" class="section" style="margin-top: 40px;">
-          <h2 style="margin-bottom: 16px;">统一开赛批次记录</h2>
-          <table class="data-table">
-            <thead>
-              <tr>
-                <th>批次</th>
-                <th>状态</th>
-                <th>参评数</th>
-                <th>各模式局数</th>
-                <th class="right">进度</th>
-              </tr>
-            </thead>
-            <tbody>
-              <tr v-for="r in recentRuns" :key="r.id">
-                <td class="mono num">#{{ r.id }}</td>
-                <td>
-                  <span
-                    class="pill"
-                    :class="r.status === 'completed' ? 'pill--success' : r.status === 'running' ? 'pill--accent' : r.status === 'cancelled' ? 'pill--warning' : 'pill--danger'"
-                  >
-                    {{ r.status }}
-                  </span>
-                </td>
-                <td class="mono num">{{ r.roster_size }} 位</td>
-                <td class="mono" style="font-size: 12px; color: var(--text-secondary);">
-                  {{ formatModeProgress(r.per_mode_progress) }}
-                </td>
-                <td class="right mono num">{{ r.completed_matches }} / {{ r.total_matches }} 局</td>
-              </tr>
-            </tbody>
-          </table>
+        <!-- Subtle footer toggles for deleted items & tournament history -->
+        <div v-if="deletedBenchCount > 0 || recentRuns.length > 0" class="admin-foot-toggles">
+          <button
+            v-if="deletedBenchCount > 0"
+            class="btn btn-ghost btn-sm"
+            @click="showDeletedEntries = !showDeletedEntries"
+          >
+            {{ showDeletedEntries ? "隐藏已作废条目" : `查看已作废条目 (${deletedBenchCount})` }}
+          </button>
+          <button
+            v-if="recentRuns.length > 0"
+            class="btn btn-ghost btn-sm"
+            @click="showRunHistory = !showRunHistory"
+          >
+            {{ showRunHistory ? "收起开赛记录" : `历史开赛记录 (${recentRuns.length})` }}
+          </button>
+        </div>
+
+        <!-- Collapsible Tournament Runs History -->
+        <div v-if="showRunHistory && recentRuns.length" class="admin-list" style="margin-top: 12px;">
+          <div v-for="r in recentRuns" :key="r.id" class="admin-row admin-row--compact">
+            <div class="admin-row-main">
+              <span class="admin-row-title">{{ r.roster_size }} 位模型统一赛</span>
+              <span class="admin-row-sub mono">{{ formatModeProgress(r.per_mode_progress) }}</span>
+            </div>
+            <div class="admin-row-status">{{ runStatusLabel(r.status) }}</div>
+            <div class="admin-row-actions mono num" style="font-size: 13px; color: var(--text-muted);">
+              {{ r.completed_matches }} / {{ r.total_matches }} 局
+            </div>
+          </div>
         </div>
       </div>
 
-      <!-- TAB 2: Arena Management, Rules Prompt Editor & AI Authoring Gate -->
-      <div v-if="tab === 'drafts'" class="section" style="margin-top: 28px;">
-        <div class="section-head">
-          <h2>竞技场版本与门禁队列</h2>
-          <RouterLink to="/connect" class="btn btn-sm">查看 AI 建场协议 Spec</RouterLink>
+      <!-- TAB 2: Clean Arena & Rules Management -->
+      <div v-if="tab === 'drafts'" class="section" style="margin-top: 32px;">
+        <div v-if="visibleVersions.length" class="admin-list">
+          <div v-for="v in visibleVersions" :key="v.id" class="admin-row">
+            <div class="admin-row-main">
+              <div>
+                <div class="admin-row-title">
+                  {{ v.arena_name }}
+                  <span class="mono" style="margin-left: 8px; font-size: 12.5px; color: var(--text-muted); font-weight: 400;">
+                    v{{ v.version_number }}
+                  </span>
+                </div>
+              </div>
+            </div>
+
+            <div class="admin-row-status">
+              <span class="status-dot" :class="`status-dot--${v.status}`"></span>
+              <span>{{ versionStatusLabel(v.status) }}</span>
+            </div>
+
+            <div class="admin-row-actions">
+              <button class="btn btn-sm btn-ghost" :disabled="busy" @click="openPromptEditor(v.id)">编辑规则</button>
+              <button class="btn btn-sm btn-ghost" :disabled="busy" @click="validateDraft(v.id)">校验</button>
+              <RouterLink v-if="v.has_sample_replay" :to="`/admin/drafts/${v.id}/preview`" class="btn btn-sm btn-ghost">
+                预览
+              </RouterLink>
+              <button
+                v-if="v.status === 'validated'"
+                class="btn btn-sm btn-primary"
+                :disabled="busy"
+                @click="publishDraft(v.id)"
+              >
+                发布
+              </button>
+            </div>
+          </div>
         </div>
 
-        <table class="data-table">
-          <thead>
-            <tr>
-              <th>竞技场</th>
-              <th>版本</th>
-              <th>门禁状态</th>
-              <th>检验摘要</th>
-              <th class="right">操作</th>
-            </tr>
-          </thead>
-          <tbody>
-            <tr v-for="v in versions" :key="v.id">
-              <td>
-                <div style="font-weight: 600;">{{ v.arena_name }}</div>
-                <div class="mono" style="font-size: 12px; color: var(--text-secondary);">{{ v.arena_slug }}</div>
-              </td>
-              <td class="mono">v{{ v.version_number }}</td>
-              <td>
-                <span
-                  class="pill"
-                  :class="v.status === 'published' ? 'pill--success' : v.status === 'validated' ? 'pill--accent' : v.status === 'failed' ? 'pill--danger' : 'pill--warning'"
-                >
-                  {{ v.status }}
-                </span>
-              </td>
-              <td style="font-size: 12.5px; color: var(--text-secondary);">
-                {{ summarizeChecks(v.validation_report) }}
-              </td>
-              <td class="right">
-                <div style="display: inline-flex; gap: 8px; flex-wrap: wrap; justify-content: flex-end;">
-                  <button class="btn btn-sm" :disabled="busy" @click="openPromptEditor(v.id)">编辑规则提示词</button>
-                  <button class="btn btn-sm" :disabled="busy" @click="validateDraft(v.id)">执行门禁</button>
-                  <RouterLink v-if="v.has_sample_replay" :to="`/admin/drafts/${v.id}/preview`" class="btn btn-sm">
-                    3D 预览
-                  </RouterLink>
-                  <button
-                    v-if="v.status === 'validated'"
-                    class="btn btn-sm btn-primary"
-                    :disabled="busy"
-                    @click="publishDraft(v.id)"
-                  >
-                    审批发布
-                  </button>
-                </div>
-              </td>
-            </tr>
-          </tbody>
-        </table>
+        <div v-if="versions.length > latestVersions.length" class="admin-foot-toggles">
+          <button class="btn btn-ghost btn-sm" @click="showAllVersions = !showAllVersions">
+            {{ showAllVersions ? "仅显示当前版本" : `查看全部历史版本 (${versions.length})` }}
+          </button>
+        </div>
       </div>
 
       <!-- Modal: Universal Manifest-Driven Tournament Configurator -->
@@ -549,9 +502,68 @@ const showStarterInModal = ref(false);
 const copiedKey = ref("");
 
 const activeReadyCount = computed(() => benchEntries.value.filter((e) => e.status === "active").length);
+const deletedBenchCount = computed(() => benchEntries.value.filter((e) => e.status === "deleted").length);
+const showDeletedEntries = ref(false);
+const showRunHistory = ref(false);
+const showAllVersions = ref(false);
+
+const visibleBenchEntries = computed(() =>
+  showDeletedEntries.value ? benchEntries.value : benchEntries.value.filter((e) => e.status !== "deleted")
+);
+
+const latestVersions = computed(() => {
+  const maxPublished = new Map<string, number>();
+  for (const v of versions.value) {
+    if (v.status === "published") {
+      const prev = maxPublished.get(v.arena_slug) ?? -1;
+      if (v.version_number > prev) maxPublished.set(v.arena_slug, v.version_number);
+    }
+  }
+  const seen = new Set<string>();
+  const out: any[] = [];
+  for (const v of versions.value) {
+    const pubVer = maxPublished.get(v.arena_slug) ?? -1;
+    // Show pending drafts strictly newer than the live published version
+    if ((v.status === "validated" || v.status === "draft") && v.version_number > pubVer) {
+      out.push(v);
+      continue;
+    }
+    if (!seen.has(v.arena_slug) && (pubVer === -1 || v.version_number === pubVer)) {
+      seen.add(v.arena_slug);
+      out.push(v);
+    }
+  }
+  return out;
+});
+
+const visibleVersions = computed(() => (showAllVersions.value ? versions.value : latestVersions.value));
+
 const isRunActive = computed(
   () => activeRun.value && (activeRun.value.status === "pending" || activeRun.value.status === "running")
 );
+
+function entryStateText(e: any) {
+  if (e.status === "pending_submission") return "待交卷";
+  if (e.status === "deleted") return "已作废";
+  if (e.suite_progress?.status === "completed") return `已完赛 ${e.suite_progress.completed} 局`;
+  return "已交卷 · 待开赛";
+}
+
+function runStatusLabel(st: string) {
+  if (st === "completed") return "已完成";
+  if (st === "running") return "进行中";
+  if (st === "cancelled") return "已取消";
+  if (st === "failed") return "失败";
+  return st;
+}
+
+function versionStatusLabel(st: string) {
+  if (st === "published") return "已上线";
+  if (st === "validated") return "待发布";
+  if (st === "draft") return "草稿";
+  if (st === "failed") return "校验失败";
+  return st;
+}
 
 const slotForm = ref({
   model_name: "",
@@ -1080,5 +1092,114 @@ onBeforeUnmount(stopPolling);
   text-align: right;
   font-size: 14px;
   color: var(--text);
+}
+
+.admin-list {
+  display: flex;
+  flex-direction: column;
+  border-top: 1px solid var(--hairline);
+}
+
+.admin-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1.5fr) 180px auto;
+  align-items: center;
+  gap: 20px;
+  padding: 18px 16px;
+  border-bottom: 1px solid var(--hairline);
+  border-radius: 14px;
+  transition: background-color 150ms ease-out;
+}
+
+.admin-row:hover {
+  background: var(--surface);
+}
+
+.admin-row--compact {
+  padding: 14px 16px;
+}
+
+.admin-row--muted {
+  opacity: 0.45;
+}
+
+.admin-row-main {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-width: 0;
+}
+
+.admin-row-title {
+  font-size: 15px;
+  font-weight: 500;
+  color: var(--text);
+}
+
+.admin-row-sub {
+  font-size: 12.5px;
+  color: var(--text-muted);
+  margin-top: 2px;
+}
+
+.admin-row-status {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 13.5px;
+  color: var(--text-secondary);
+  white-space: nowrap;
+}
+
+.status-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--text-muted);
+  flex-shrink: 0;
+}
+
+.status-dot--active,
+.status-dot--published {
+  background: var(--success);
+}
+
+.status-dot--pending_submission,
+.status-dot--draft {
+  background: var(--warning);
+}
+
+.status-dot--validated {
+  background: var(--accent);
+}
+
+.status-dot--failed,
+.status-dot--deleted {
+  background: var(--danger);
+}
+
+.admin-row-actions {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 4px;
+  white-space: nowrap;
+}
+
+.admin-foot-toggles {
+  margin-top: 16px;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+@media (max-width: 768px) {
+  .admin-row {
+    grid-template-columns: 1fr;
+    gap: 10px;
+  }
+  .admin-row-actions {
+    justify-content: flex-start;
+  }
 }
 </style>

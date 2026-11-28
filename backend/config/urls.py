@@ -90,6 +90,15 @@ def spa_asset(request, filepath: str):
     return HttpResponse(status=404)
 
 
+def spa_favicon(request):
+    target = Path(settings.FRONTEND_DIST) / "favicon.svg"
+    if target.is_file():
+        resp = FileResponse(open(target, "rb"), content_type="image/svg+xml")
+        resp["Cache-Control"] = "public, max-age=3600"
+        return resp
+    return HttpResponse(status=404)
+
+
 def three_runtime_asset(request, filepath: str):
     """Serve platform-hosted Three.js ES modules & postprocessing addons for pluggable arena viewers."""
     three_root = (Path(settings.PROJECT_ROOT) / "frontend" / "node_modules" / "three").resolve()
@@ -200,6 +209,8 @@ urlpatterns = [
     path("api/v1/arenas/versions/<int:version_id>/assets/<path:filepath>", arena_version_viewer_asset),
     re_path(r"^api/(?P<path_rest>.*)$", api_not_found),
     # Built Vue SPA assets & fallback
+    path("favicon.svg", spa_favicon),
+    path("favicon.ico", spa_favicon),
     re_path(r"^assets/(?P<filepath>.+)$", spa_asset),
     re_path(r"^(?!api/|django-admin/|runtime/).*$", spa_index),
 ]
