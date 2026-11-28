@@ -1,0 +1,133 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>像素贪吃蛇</title>
+  <script>
+    let incomingReplay = null;
+    let incomingSeek = null;
+    window.addEventListener("message", (event) => {
+      if (event.source !== window.parent) return;
+      if (event.data?.type === "VOXEL_ARENA_REPLAY") {
+        incomingReplay = event.data.payload;
+        window.renderReplay?.(incomingReplay);
+      }
+      if (event.data?.type === "VOXEL_ARENA_SEEK") {
+        incomingSeek = event.data;
+        window.seekReplay?.(incomingSeek);
+      }
+    });
+  </script>
+  <style>
+    :root { color-scheme: light; font: 14px system-ui, sans-serif; color: #17212d; }
+    body { margin: 0; background: #fff; }
+    main { width: min(88vw, 460px, max(160px, calc(100vh - 104px))); margin: 16px auto; }
+    canvas { display: block; width: 100%; height: auto; aspect-ratio: 1; box-sizing: border-box; border: 1px solid #dce0e4; image-rendering: pixelated; }
+    #players { display: flex; justify-content: center; gap: 5px 14px; flex-wrap: wrap; margin-top: 12px; }
+    #players span { display: inline-flex; align-items: center; gap: 6px; overflow-wrap: anywhere; }
+    #players i { width: 9px; height: 9px; flex: 0 0 auto; }
+    #players .out { opacity: .55; }
+    #controls { display: flex; align-items: center; gap: 10px; margin-top: 10px; }
+    button { padding: 4px 8px; background: #fff; border: 1px solid #dce0e4; color: inherit; font: inherit; cursor: pointer; }
+    input { flex: 1; min-width: 0; accent-color: #17212d; }
+    output { color: #535c67; font-variant-numeric: tabular-nums; white-space: nowrap; }
+    #controls[hidden] { display: none; }
+  </style>
+</head>
+<body>
+  <main>
+    <canvas width="200" height="200" aria-label="贪吃蛇棋盘"></canvas>
+    <div id="players"></div>
+    <div id="controls" hidden>
+      <button type="button" id="play">播放</button>
+      <input id="progress" type="range" min="0" value="0" aria-label="回放进度">
+      <output id="step"></output>
+    </div>
+  </main>
+  <script>
+    const canvas = document.querySelector("canvas");
+    const board = canvas.getContext("2d");
+    const players = document.querySelector("#players");
+    const controls = document.querySelector("#controls");
+    const progress = document.querySelector("#progress");
+    const step = document.querySelector("#step");
+    const play = document.querySelector("#play");
+    const cell = 10;
+    let replay = null;
+    let index = 0;
+    let timer = null;
+
+    function pixel([x, y], color, inset) {
+      board.fillStyle = color;
+      board.fillRect(x * cell + inset, y * cell + inset, cell - 2 * inset, cell - 2 * inset);
+    }
+
+    function draw(next) {
+      index = Math.max(0, Math.min(next, replay.frames.length - 1));
+      const frame = replay.frames[index];
+      board.clearRect(0, 0, canvas.width, canvas.height);
+      if (frame.food) pixel(frame.food, "#17212d", 3);
+      frame.bodies.forEach((body, seat) => {
+        body.forEach((point, part) => pixel(point, replay.colors[seat], part === 0 ? 0 : 1));
+        players.children[seat].classList.toggle("out", body.length === 0);
+      });
+      progress.value = index;
+      step.value = frame.tick + " / " + replay.frames[replay.frames.length - 1].tick;
+    }
+
+    function pause() {
+      clearInterval(timer);
+      timer = null;
+      play.textContent = "播放";
+    }
+
+    play.addEventListener("click", () => {
+      if (timer !== null) {
+        pause();
+        return;
+      }
+      if (index === replay.frames.length - 1) draw(0);
+      play.textContent = "暂停";
+      timer = setInterval(() => {
+        draw(index + 1);
+        if (index === replay.frames.length - 1) pause();
+      }, 1000 / replay.tick_rate);
+    });
+
+    progress.addEventListener("input", () => {
+      pause();
+      draw(Number(progress.value));
+    });
+
+    window.renderReplay = (payload) => {
+      if (!payload?.frames?.length || replay === payload) return;
+      pause();
+      replay = payload;
+      canvas.width = canvas.height = replay.size * cell;
+      players.replaceChildren();
+      replay.names.forEach((name, seat) => {
+        const label = document.createElement("span");
+        const color = document.createElement("i");
+        color.style.backgroundColor = replay.colors[seat];
+        label.append(color, name);
+        players.append(label);
+      });
+      controls.hidden = false;
+      progress.max = replay.frames.length - 1;
+      draw(0);
+    };
+
+    window.seekReplay = ({ t, seconds }) => {
+      if (!replay) return;
+      pause();
+      const tick = Number(t ?? seconds * replay.tick_rate);
+      if (Number.isFinite(tick)) draw(Math.round(tick));
+    };
+
+    window.renderReplay(incomingReplay ?? window.__REPLAY_DATA__);
+    if (incomingSeek) window.seekReplay(incomingSeek);
+    window.parent.postMessage({ type: "VOXEL_ARENA_VIEWER_READY" }, "*");
+  </script>
+</body>
+</html>

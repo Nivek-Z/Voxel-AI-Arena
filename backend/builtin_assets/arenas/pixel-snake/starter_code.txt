@@ -1,0 +1,37 @@
+import json
+import sys
+
+DELTAS = {"U": (0, -1), "R": (1, 0), "D": (0, 1), "L": (-1, 0)}
+REVERSE = {"U": "D", "R": "L", "D": "U", "L": "R"}
+
+
+def choose(state, seat, width, height):
+    snake = state["snakes"][seat]
+    heading = snake["direction"]
+    if not snake["body"]:
+        return heading
+
+    x, y = snake["body"][0]
+    occupied = {tuple(point) for other in state["snakes"] for point in other["body"][:-1]}
+    food = state["food"]
+    options = []
+    for direction, (dx, dy) in DELTAS.items():
+        nx, ny = x + dx, y + dy
+        if direction == REVERSE[heading] or not (0 <= nx < width and 0 <= ny < height):
+            continue
+        if (nx, ny) in occupied:
+            continue
+        distance = abs(nx - food[0]) + abs(ny - food[1]) if food else 0
+        options.append((distance, direction != heading, direction))
+    return min(options)[2] if options else heading
+
+
+def main():
+    header = json.loads(sys.stdin.readline())
+    for line in sys.stdin:
+        state = json.loads(line)
+        print(choose(state, header["seat"], header["width"], header["height"]), flush=True)
+
+
+if __name__ == "__main__":
+    main()

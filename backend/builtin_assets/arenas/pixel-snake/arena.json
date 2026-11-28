@@ -1,0 +1,126 @@
+{
+  "slug": "pixel-snake",
+  "name": "像素贪吃蛇",
+  "summary": "2 AI 对决或 4 AI 自由混战。在白底棋盘上吃食物、避开蛇身，争取活到最后。",
+  "category": "strategy",
+  "is_builtin": true,
+  "version_number": 1,
+  "builtin_referee_path": "",
+  "manifest": {
+    "category": "strategy",
+    "interaction_model": "realtime_tick",
+    "submission_format": "python_single_file",
+    "avatar_mode": "none",
+    "replay_protocol": "custom-html-v1",
+    "modes": [
+      {
+        "key": "duel",
+        "label": "2 AI 对决",
+        "player_count": 2,
+        "team_sizes": [
+          1,
+          1
+        ],
+        "rating_engine": "bradley_terry",
+        "player_rating_engine": "elo",
+        "scenarios": [
+          {
+            "key": "board",
+            "label": "20 × 20 棋盘",
+            "group": "public"
+          }
+        ]
+      },
+      {
+        "key": "ffa4",
+        "label": "4 AI 混战",
+        "player_count": 4,
+        "team_sizes": [
+          1,
+          1,
+          1,
+          1
+        ],
+        "rating_engine": "bradley_terry_ffa",
+        "player_rating_engine": "ffa_elo",
+        "scenarios": [
+          {
+            "key": "board",
+            "label": "20 × 20 棋盘",
+            "group": "public"
+          }
+        ]
+      }
+    ],
+    "limits": {
+      "max_code_bytes": 65536,
+      "step_timeout_ms": 120,
+      "first_step_timeout_ms": 1500,
+      "max_memory_mb": 128,
+      "max_steps": 240
+    },
+    "benchmark_policy": {
+      "stochasticity": "low",
+      "modes": {
+        "duel": {
+          "enabled_by_default": true,
+          "pairing": "round_robin_swap_seats",
+          "seeds": [
+            101
+          ],
+          "swap_seats": true
+        },
+        "ffa4": {
+          "enabled_by_default": true,
+          "pairing": "balanced_pods_seat_rotated",
+          "seeds": [
+            101
+          ],
+          "rotations": 4,
+          "max_pods": 1
+        }
+      }
+    },
+    "player_policy": {
+      "max_anchors": 4,
+      "modes": {
+        "duel": {
+          "enabled_by_default": true,
+          "scenarios": [
+            "board"
+          ],
+          "seeds": [
+            101
+          ],
+          "swap_seats": true
+        },
+        "ffa4": {
+          "enabled_by_default": true,
+          "scenarios": [
+            "board"
+          ],
+          "seeds": [
+            101
+          ],
+          "rotations": 4,
+          "max_pods": 1
+        }
+      }
+    },
+    "overall_ranking": {
+      "strategy": "weighted_average",
+      "weights": {
+        "duel": 0.5,
+        "ffa4": 0.5
+      }
+    },
+    "slug": "pixel-snake",
+    "name": "像素贪吃蛇"
+  },
+  "smoke_bots": {
+    "clockwise": "import json\nimport sys\n\nSTYLE = \"clockwise\"\nORDER = \"URDL\"\nOFFSETS = {\"U\": (0, -1), \"R\": (1, 0), \"D\": (0, 1), \"L\": (-1, 0)}\n\n\ndef choose(state, seat, width, height):\n    snake = state[\"snakes\"][seat]\n    heading = snake[\"direction\"]\n    if not snake[\"body\"]:\n        return heading\n\n    x, y = snake[\"body\"][0]\n    clockwise = ORDER[(ORDER.index(heading) + 1) % 4]\n    counterclockwise = ORDER[(ORDER.index(heading) - 1) % 4]\n    occupied = {tuple(point) for other in state[\"snakes\"] for point in other[\"body\"][:-1]}\n    food = state[\"food\"]\n    options = []\n    for order, direction in enumerate((heading, clockwise, counterclockwise)):\n        dx, dy = OFFSETS[direction]\n        nx, ny = x + dx, y + dy\n        if not (0 <= nx < width and 0 <= ny < height) or (nx, ny) in occupied:\n            continue\n        distance = abs(nx - food[0]) + abs(ny - food[1]) if food else 0\n        if STYLE == \"clockwise\":\n            priority = order\n        elif STYLE == \"counterclockwise\":\n            priority = (0, 2, 1)[order]\n        elif STYLE == \"center\":\n            priority = abs(2 * nx - width + 1) + abs(2 * ny - height + 1)\n        else:\n            priority = distance\n        options.append((priority, distance, order, direction))\n    return min(options)[3] if options else heading\n\n\ndef main():\n    header = json.loads(sys.stdin.readline())\n    for line in sys.stdin:\n        state = json.loads(line)\n        print(choose(state, header[\"seat\"], header[\"width\"], header[\"height\"]), flush=True)\n\n\nif __name__ == \"__main__\":\n    main()\n",
+    "counterclockwise": "import json\nimport sys\n\nSTYLE = \"counterclockwise\"\nORDER = \"URDL\"\nOFFSETS = {\"U\": (0, -1), \"R\": (1, 0), \"D\": (0, 1), \"L\": (-1, 0)}\n\n\ndef choose(state, seat, width, height):\n    snake = state[\"snakes\"][seat]\n    heading = snake[\"direction\"]\n    if not snake[\"body\"]:\n        return heading\n\n    x, y = snake[\"body\"][0]\n    clockwise = ORDER[(ORDER.index(heading) + 1) % 4]\n    counterclockwise = ORDER[(ORDER.index(heading) - 1) % 4]\n    occupied = {tuple(point) for other in state[\"snakes\"] for point in other[\"body\"][:-1]}\n    food = state[\"food\"]\n    options = []\n    for order, direction in enumerate((heading, clockwise, counterclockwise)):\n        dx, dy = OFFSETS[direction]\n        nx, ny = x + dx, y + dy\n        if not (0 <= nx < width and 0 <= ny < height) or (nx, ny) in occupied:\n            continue\n        distance = abs(nx - food[0]) + abs(ny - food[1]) if food else 0\n        if STYLE == \"clockwise\":\n            priority = order\n        elif STYLE == \"counterclockwise\":\n            priority = (0, 2, 1)[order]\n        elif STYLE == \"center\":\n            priority = abs(2 * nx - width + 1) + abs(2 * ny - height + 1)\n        else:\n            priority = distance\n        options.append((priority, distance, order, direction))\n    return min(options)[3] if options else heading\n\n\ndef main():\n    header = json.loads(sys.stdin.readline())\n    for line in sys.stdin:\n        state = json.loads(line)\n        print(choose(state, header[\"seat\"], header[\"width\"], header[\"height\"]), flush=True)\n\n\nif __name__ == \"__main__\":\n    main()\n",
+    "food": "import json\nimport sys\n\nSTYLE = \"food\"\nORDER = \"URDL\"\nOFFSETS = {\"U\": (0, -1), \"R\": (1, 0), \"D\": (0, 1), \"L\": (-1, 0)}\n\n\ndef choose(state, seat, width, height):\n    snake = state[\"snakes\"][seat]\n    heading = snake[\"direction\"]\n    if not snake[\"body\"]:\n        return heading\n\n    x, y = snake[\"body\"][0]\n    clockwise = ORDER[(ORDER.index(heading) + 1) % 4]\n    counterclockwise = ORDER[(ORDER.index(heading) - 1) % 4]\n    occupied = {tuple(point) for other in state[\"snakes\"] for point in other[\"body\"][:-1]}\n    food = state[\"food\"]\n    options = []\n    for order, direction in enumerate((heading, clockwise, counterclockwise)):\n        dx, dy = OFFSETS[direction]\n        nx, ny = x + dx, y + dy\n        if not (0 <= nx < width and 0 <= ny < height) or (nx, ny) in occupied:\n            continue\n        distance = abs(nx - food[0]) + abs(ny - food[1]) if food else 0\n        if STYLE == \"clockwise\":\n            priority = order\n        elif STYLE == \"counterclockwise\":\n            priority = (0, 2, 1)[order]\n        elif STYLE == \"center\":\n            priority = abs(2 * nx - width + 1) + abs(2 * ny - height + 1)\n        else:\n            priority = distance\n        options.append((priority, distance, order, direction))\n    return min(options)[3] if options else heading\n\n\ndef main():\n    header = json.loads(sys.stdin.readline())\n    for line in sys.stdin:\n        state = json.loads(line)\n        print(choose(state, header[\"seat\"], header[\"width\"], header[\"height\"]), flush=True)\n\n\nif __name__ == \"__main__\":\n    main()\n",
+    "center": "import json\nimport sys\n\nSTYLE = \"center\"\nORDER = \"URDL\"\nOFFSETS = {\"U\": (0, -1), \"R\": (1, 0), \"D\": (0, 1), \"L\": (-1, 0)}\n\n\ndef choose(state, seat, width, height):\n    snake = state[\"snakes\"][seat]\n    heading = snake[\"direction\"]\n    if not snake[\"body\"]:\n        return heading\n\n    x, y = snake[\"body\"][0]\n    clockwise = ORDER[(ORDER.index(heading) + 1) % 4]\n    counterclockwise = ORDER[(ORDER.index(heading) - 1) % 4]\n    occupied = {tuple(point) for other in state[\"snakes\"] for point in other[\"body\"][:-1]}\n    food = state[\"food\"]\n    options = []\n    for order, direction in enumerate((heading, clockwise, counterclockwise)):\n        dx, dy = OFFSETS[direction]\n        nx, ny = x + dx, y + dy\n        if not (0 <= nx < width and 0 <= ny < height) or (nx, ny) in occupied:\n            continue\n        distance = abs(nx - food[0]) + abs(ny - food[1]) if food else 0\n        if STYLE == \"clockwise\":\n            priority = order\n        elif STYLE == \"counterclockwise\":\n            priority = (0, 2, 1)[order]\n        elif STYLE == \"center\":\n            priority = abs(2 * nx - width + 1) + abs(2 * ny - height + 1)\n        else:\n            priority = distance\n        options.append((priority, distance, order, direction))\n    return min(options)[3] if options else heading\n\n\ndef main():\n    header = json.loads(sys.stdin.readline())\n    for line in sys.stdin:\n        state = json.loads(line)\n        print(choose(state, header[\"seat\"], header[\"width\"], header[\"height\"]), flush=True)\n\n\nif __name__ == \"__main__\":\n    main()\n"
+  }
+}
