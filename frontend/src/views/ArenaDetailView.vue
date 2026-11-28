@@ -4,13 +4,20 @@
     <template v-else>
       <div class="section-head">
         <div>
-          <RouterLink to="/" class="back-link">← 竞技场</RouterLink>
-          <div style="display: flex; align-items: center; gap: 12px; margin-top: 8px; flex-wrap: wrap;">
-            <h1>{{ arena.name }}</h1>
-            <span class="pill mono">v{{ arena.version_number }}</span>
-            <span class="pill">{{ formatSubmissionBadge(arena.submission_format) }}</span>
-            <span v-if="arena.has_native_engine" class="pill">Native C++ 引擎</span>
-            <span v-if="arena.avatar_mode === 'none'" class="pill">无体素赛场</span>
+          <RouterLink to="/" class="back-link">← 返回竞技场</RouterLink>
+          <h1 style="margin-top: 10px;">{{ arena.name }}</h1>
+          <div class="arena-meta-line">
+            <span class="mono">v{{ arena.version_number }}</span>
+            <span>·</span>
+            <span>{{ formatSubmissionBadge(arena.submission_format) }}</span>
+            <template v-if="arena.has_native_engine">
+              <span>·</span>
+              <span>Native C++ 引擎</span>
+            </template>
+            <template v-if="arena.avatar_mode === 'none'">
+              <span>·</span>
+              <span>工程仿真赛场</span>
+            </template>
           </div>
         </div>
 
@@ -376,7 +383,7 @@
                         <span v-if="s.is_player" class="pill pill--accent">本玩家</span>
                         <span v-else class="pill">官模</span>
                       </div>
-                      <div v-if="!s.is_player && s.model_name" class="sub-line">
+                      <div v-if="!s.is_player && s.model_name && !String(s.name || '').includes(s.model_name)" class="sub-line">
                         {{ s.model_name }} · {{ s.harness_name }}
                       </div>
                     </div>
@@ -403,14 +410,9 @@
                   <span v-else style="color: var(--text-muted);">—</span>
                 </td>
                 <td v-if="shadowModalTab === 'overall' && (arena?.modes?.length || 0) > 1">
-                  <div class="pill-row">
-                    <span
-                      v-for="m in arena.modes"
-                      :key="m.key"
-                      class="pill mono num"
-                      style="font-size: 11px;"
-                    >
-                      {{ m.label }}: {{ s.sub_ratings?.[m.key]?.matches > 0 ? s.sub_ratings[m.key].rating : "—" }}
+                  <div class="sub-scores mono num">
+                    <span v-for="m in arena.modes" :key="m.key" class="sub-score-item">
+                      {{ m.label }} {{ s.sub_ratings?.[m.key]?.matches > 0 ? s.sub_ratings[m.key].rating : "—" }}
                     </span>
                   </div>
                 </td>
@@ -525,8 +527,8 @@
             >
               <td class="mono num">#{{ m.id }}</td>
               <td>
-                <span class="pill" :class="m.track === 'admin_benchmark' ? 'pill--accent' : m.track === 'player_vs_official' ? 'pill--warning' : ''">
-                  {{ m.track === "player_ranked" ? "玩家评测" : m.track === "admin_benchmark" ? "管理员基准" : "单局切磋" }}
+                <span class="track-text" :class="m.track === 'admin_benchmark' ? 'track-text--accent' : m.track === 'player_vs_official' ? 'track-text--warn' : ''">
+                  {{ m.track === "player_ranked" ? "玩家评测" : m.track === "admin_benchmark" ? "官模基准" : "单局切磋" }}
                 </span>
               </td>
               <td class="mono" style="font-size: 12.5px; color: var(--text-secondary);">
@@ -541,7 +543,7 @@
                 </div>
               </td>
               <td style="color: var(--text-secondary);">{{ m.summary }}</td>
-              <td class="right" style="color: var(--accent); font-weight: 500;">观看 →</td>
+              <td class="right" style="color: var(--text); font-weight: 500; white-space: nowrap;">观看 →</td>
             </tr>
           </tbody>
         </table>
@@ -1160,12 +1162,50 @@ onBeforeUnmount(stopEvalPolling);
 
 <style scoped>
 .back-link {
-  font-size: 13px;
-  color: var(--text-secondary);
+  font-size: 13.5px;
+  color: var(--text-muted);
+  transition: color 150ms ease-out;
 }
 
 .back-link:hover {
   color: var(--text);
+}
+
+.arena-meta-line {
+  margin-top: 8px;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  font-size: 13.5px;
+  color: var(--text-muted);
+}
+
+.sub-scores {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  font-size: 12px;
+  color: var(--text-secondary);
+}
+
+.sub-score-item {
+  white-space: nowrap;
+}
+
+.track-text {
+  font-size: 13px;
+  color: var(--text-secondary);
+  white-space: nowrap;
+}
+
+.track-text--accent {
+  color: var(--accent);
+  font-weight: 500;
+}
+
+.track-text--warn {
+  color: var(--warning);
 }
 
 .action-strip {
@@ -1357,8 +1397,8 @@ onBeforeUnmount(stopEvalPolling);
 .modal-backdrop {
   position: fixed;
   inset: 0;
-  background: rgba(15, 23, 42, 0.45);
-  backdrop-filter: blur(4px);
+  background: rgba(18, 19, 23, 0.36);
+  backdrop-filter: blur(6px);
   display: flex;
   align-items: center;
   justify-content: center;
@@ -1367,14 +1407,18 @@ onBeforeUnmount(stopEvalPolling);
 }
 
 .shadow-modal {
-  width: min(920px, 100%);
+  width: min(960px, 100%);
   max-height: 86vh;
   overflow-y: auto;
   background: var(--bg);
-  border: 1px solid var(--border);
-  border-radius: var(--radius-lg, 14px);
-  padding: 22px 24px;
-  box-shadow: 0 24px 64px rgba(15, 23, 42, 0.24);
+  border: 1px solid var(--hairline);
+  border-radius: 24px;
+  padding: 28px 32px;
+  box-shadow: 0 24px 64px rgba(18, 19, 23, 0.18);
+}
+
+.shadow-modal .data-table td {
+  padding: 12px 12px;
 }
 
 .shadow-modal-head {

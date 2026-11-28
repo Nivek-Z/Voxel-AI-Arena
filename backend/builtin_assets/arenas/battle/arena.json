@@ -1,7 +1,7 @@
 {
   "slug": "battle",
   "name": "纸上谈兵",
-  "summary": "Probe draft for native_engine flags and package_files behavior",
+  "summary": "移植自 meow-ai-arena 第10集：基于 Jolt Physics 3D 刚体引擎与 C++ 沙箱指挥官的闯关、1v1 与 4 人混战沙盘对抗。",
   "category": "strategy",
   "is_builtin": true,
   "version_number": 15,

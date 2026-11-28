@@ -4,14 +4,15 @@
     <div v-else-if="!replay" class="empty-state">加载 3D 体素回放中…</div>
 
     <template v-else>
-      <div class="section-head" style="margin-bottom: 24px;">
+      <div class="section-head" style="margin-bottom: 28px;">
         <div>
           <RouterLink :to="backPath" class="back-link">← 返回</RouterLink>
-          <div style="display: flex; align-items: center; gap: 12px; margin-top: 8px;">
-            <h1>{{ headerTitle }}</h1>
-            <span v-if="matchInfo" class="pill" :class="trackClass">{{ trackLabel }}</span>
-            <span v-if="isPreview" class="pill pill--warning">草稿门禁预览</span>
-            <span class="pill mono">Seed {{ replay.seed }}</span>
+          <h1 style="margin-top: 8px;">{{ headerTitle }}</h1>
+          <div class="replay-meta-line">
+            <span v-if="matchInfo">{{ trackLabel }}</span>
+            <span v-if="isPreview" style="color: var(--warning);">草稿门禁预览</span>
+            <span v-if="matchInfo || isPreview">·</span>
+            <span class="mono">Seed {{ replay.seed }}</span>
           </div>
         </div>
         <div class="summary-text">{{ replay.result?.summary }}</div>
@@ -363,8 +364,21 @@ onBeforeUnmount(() => {
 
 <style scoped>
 .back-link {
-  font-size: 13px;
-  color: var(--text-secondary);
+  font-size: 13.5px;
+  color: var(--text-muted);
+}
+
+.back-link:hover {
+  color: var(--text);
+}
+
+.replay-meta-line {
+  margin-top: 8px;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 13.5px;
+  color: var(--text-muted);
 }
 
 .summary-text {
