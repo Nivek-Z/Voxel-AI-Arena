@@ -90,6 +90,25 @@ def spa_asset(request, filepath: str):
     return HttpResponse(status=404)
 
 
+def spa_public_file(request, filename: str):
+    if "/" in filename or "\\" in filename or ".." in filename:
+        return HttpResponse(status=404)
+    target = (Path(settings.FRONTEND_DIST) / filename).resolve()
+    dist_root = Path(settings.FRONTEND_DIST).resolve()
+    if str(target).startswith(str(dist_root)) and target.is_file():
+        ctype = mimetypes.guess_type(str(target))[0] or "application/octet-stream"
+        if target.suffix.lower() == ".svg":
+            ctype = "image/svg+xml"
+        resp = FileResponse(open(target, "rb"), content_type=ctype)
+        resp["Cache-Control"] = "public, max-age=3600"
+        return resp
+    return HttpResponse(status=404)
+
+
+def spa_favicon(request):
+    return spa_public_file(request, "favicon.svg")
+
+
 def three_runtime_asset(request, filepath: str):
     """Serve platform-hosted Three.js ES modules & postprocessing addons for pluggable arena viewers."""
     three_root = (Path(settings.PROJECT_ROOT) / "frontend" / "node_modules" / "three").resolve()
@@ -200,6 +219,10 @@ urlpatterns = [
     path("api/v1/arenas/versions/<int:version_id>/assets/<path:filepath>", arena_version_viewer_asset),
     re_path(r"^api/(?P<path_rest>.*)$", api_not_found),
     # Built Vue SPA assets & fallback
+    path("favicon.svg", spa_favicon),
+    path("favicon.ico", spa_favicon),
+    path("fish-closed.png", spa_public_file, {"filename": "fish-closed.png"}),
+    path("fish-open.png", spa_public_file, {"filename": "fish-open.png"}),
     re_path(r"^assets/(?P<filepath>.+)$", spa_asset),
     re_path(r"^(?!api/|django-admin/|runtime/).*$", spa_index),
 ]

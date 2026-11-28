@@ -1,6 +1,7 @@
 import { createRouter, createWebHistory } from "vue-router";
 import ArenasView from "./views/ArenasView.vue";
 import ArenaDetailView from "./views/ArenaDetailView.vue";
+import MatchesView from "./views/MatchesView.vue";
 import ReplayTheaterView from "./views/ReplayTheaterView.vue";
 import StudioView from "./views/StudioView.vue";
 import ConnectView from "./views/ConnectView.vue";
@@ -11,6 +12,7 @@ export const router = createRouter({
   routes: [
     { path: "/", name: "arenas", component: ArenasView },
     { path: "/arenas/:slug", name: "arena-detail", component: ArenaDetailView },
+    { path: "/matches", name: "matches", component: MatchesView },
     { path: "/matches/:id", name: "match-replay", component: ReplayTheaterView },
     { path: "/admin/drafts/:versionId/preview", name: "draft-preview", component: ReplayTheaterView },
     { path: "/studio", name: "studio", component: StudioView },

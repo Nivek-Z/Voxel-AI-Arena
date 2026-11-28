@@ -31,9 +31,7 @@
         <thead>
           <tr>
             <th>名称</th>
-            <th>前缀</th>
-            <th>权限范围</th>
-            <th>最近使用</th>
+            <th>密钥前缀</th>
             <th class="right">操作</th>
           </tr>
         </thead>
@@ -41,14 +39,8 @@
           <tr v-for="k in apiKeys" :key="k.id">
             <td style="font-weight: 500;">{{ k.name }}</td>
             <td class="mono" style="color: var(--text-secondary);">{{ k.prefix }}…</td>
-            <td>
-              <span v-for="sc in k.scopes" :key="sc" class="pill" :class="sc === 'admin' ? 'pill--accent' : ''" style="margin-right: 6px;">
-                {{ sc }}
-              </span>
-            </td>
-            <td class="mono" style="font-size: 12.5px; color: var(--text-secondary);">{{ k.last_used_at ? k.last_used_at.slice(0, 19).replace("T", " ") : "尚未使用" }}</td>
             <td class="right">
-              <button class="btn btn-sm btn-danger" @click="revokeKey(k.id)">吊销</button>
+              <button class="btn btn-sm btn-ghost" @click="revokeKey(k.id)">吊销</button>
             </td>
           </tr>
         </tbody>

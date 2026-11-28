@@ -79,7 +79,7 @@ onMounted(() => {
   const h = props.height;
 
   scene = new THREE.Scene();
-  scene.background = new THREE.Color("#F7F7F8");
+  scene.background = new THREE.Color("#F8F9FC");
 
   camera = new THREE.PerspectiveCamera(34, w / h, 0.1, 40);
   camera.position.set(0, 1.35, 3.3);
@@ -93,7 +93,7 @@ onMounted(() => {
 
   const disc = new THREE.Mesh(
     new THREE.CylinderGeometry(0.68, 0.72, 0.04, 24),
-    new THREE.MeshLambertMaterial({ color: "#E8E8EC" })
+    new THREE.MeshLambertMaterial({ color: "#E6EAF0" })
   );
   disc.position.y = -0.02;
   scene.add(disc);

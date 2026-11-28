@@ -3,9 +3,13 @@
     <header class="top-nav">
       <div class="top-nav-inner">
         <div class="nav-left">
-          <RouterLink to="/" class="brand">Voxel AI Arena</RouterLink>
+          <RouterLink to="/" class="brand">
+            <VoxelMark :size="22" />
+            <span>Voxel AI Arena</span>
+          </RouterLink>
           <nav class="nav-links">
             <RouterLink to="/" :class="{ active: isArenasActive }">竞技场</RouterLink>
+            <RouterLink to="/matches" :class="{ active: isMatchesActive }">对局回放</RouterLink>
             <RouterLink to="/studio" active-class="active">角色工坊</RouterLink>
             <RouterLink to="/connect" active-class="active">Agent 接入</RouterLink>
             <RouterLink v-if="authState.user?.is_admin" to="/admin" active-class="active">管理台</RouterLink>
@@ -21,20 +25,21 @@
             <button class="btn btn-ghost btn-sm" @click="doLogout">退出</button>
           </template>
           <template v-else>
+            <RouterLink to="/connect" class="btn btn-sm nav-secondary-cta">接入指南</RouterLink>
             <button class="btn btn-primary btn-sm" @click="showAuthModal = true">登录</button>
           </template>
         </div>
       </div>
     </header>
 
-    <main>
+    <main class="app-main">
       <RouterView />
     </main>
 
     <div v-if="showAuthModal" class="modal-backdrop" @click.self="showAuthModal = false">
       <div class="modal-panel">
-        <div class="section-head" style="margin-bottom: 20px;">
-          <h2>{{ authMode === "login" ? "登录" : "注册账号" }}</h2>
+        <div class="section-head" style="margin-bottom: 24px;">
+          <h2>{{ authMode === "login" ? "登录" : "创建账号" }}</h2>
           <div class="segmented">
             <button :class="{ active: authMode === 'login' }" @click="authMode = 'login'">登录</button>
             <button :class="{ active: authMode === 'register' }" @click="authMode = 'register'">注册</button>
@@ -66,8 +71,8 @@
 
         <div class="quick-demo">
           <span class="quick-label">快速体验</span>
-          <button class="btn btn-sm" @click="quickLogin('admin', 'admin123')">管理员 (admin)</button>
-          <button class="btn btn-sm" @click="quickLogin('alice', 'player123')">玩家 (alice)</button>
+          <button class="btn btn-sm" @click="quickLogin('admin', 'admin123')">管理员</button>
+          <button class="btn btn-sm" @click="quickLogin('alice', 'player123')">玩家</button>
         </div>
       </div>
     </div>
@@ -78,10 +83,12 @@
 import { computed, ref } from "vue";
 import { useRoute, useRouter } from "vue-router";
 import { apiRequest, authState, setAuth } from "./lib/api";
+import VoxelMark from "./components/VoxelMark.vue";
 
 const route = useRoute();
 const router = useRouter();
-const isArenasActive = computed(() => route.path === "/" || route.path.startsWith("/arenas") || route.path.startsWith("/matches"));
+const isArenasActive = computed(() => route.path === "/" || route.path.startsWith("/arenas"));
+const isMatchesActive = computed(() => route.path.startsWith("/matches"));
 
 const showAuthModal = ref(false);
 const authMode = ref<"login" | "register">("login");
@@ -131,35 +138,58 @@ async function doLogout() {
 </script>
 
 <style scoped>
+.app-root {
+  min-height: 100vh;
+  display: flex;
+  flex-direction: column;
+}
+
+.app-main {
+  flex: 1;
+}
+
 .top-nav {
   position: sticky;
   top: 0;
-  z-index: 40;
-  background: rgba(255, 255, 255, 0.94);
+  z-index: 50;
+  background: rgba(255, 255, 255, 0.86);
   backdrop-filter: blur(8px);
   border-bottom: 1px solid var(--hairline);
 }
 
 .top-nav-inner {
-  max-width: 1360px;
+  max-width: 1400px;
   margin: 0 auto;
-  padding: 0 32px;
-  height: 60px;
+  padding: 0 36px;
+  height: 56px;
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: 24px;
 }
 
+@media (max-width: 768px) {
+  .top-nav-inner {
+    padding: 0 18px;
+  }
+  .nav-secondary-cta {
+    display: none;
+  }
+}
+
 .nav-left {
   display: flex;
   align-items: center;
-  gap: 40px;
+  gap: 28px;
 }
 
 .brand {
+  display: inline-flex;
+  align-items: center;
+  gap: 9px;
+  font-family: var(--font-display);
   font-size: 16px;
-  font-weight: 600;
+  font-weight: 500;
   letter-spacing: -0.02em;
   color: var(--text);
   white-space: nowrap;
@@ -169,27 +199,38 @@ async function doLogout() {
 .nav-links {
   display: flex;
   align-items: center;
-  gap: 24px;
+  gap: 4px;
   flex-shrink: 0;
 }
 
 .nav-links a {
+  display: inline-flex;
+  align-items: center;
+  height: 34px;
+  padding: 0 14px;
+  border-radius: var(--radius-pill);
   font-size: 14px;
-  font-weight: 500;
+  font-weight: 450;
   color: var(--text-secondary);
   white-space: nowrap;
-  transition: color 150ms ease-out;
+  transition: color 150ms ease-out, background-color 150ms ease-out;
 }
 
-.nav-links a:hover,
+.nav-links a:hover {
+  color: var(--text);
+  background: rgba(183, 191, 217, 0.18);
+}
+
 .nav-links a.active {
   color: var(--text);
+  font-weight: 500;
+  background: rgba(183, 191, 217, 0.14);
 }
 
 .nav-right {
   display: flex;
   align-items: center;
-  gap: 12px;
+  gap: 10px;
   flex-shrink: 0;
 }
 
@@ -197,7 +238,7 @@ async function doLogout() {
   display: inline-flex;
   align-items: center;
   gap: 8px;
-  font-size: 13px;
+  font-size: 13.5px;
   font-weight: 500;
   color: var(--text);
   white-space: nowrap;
@@ -212,7 +253,7 @@ async function doLogout() {
 .auth-actions {
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: 10px;
   margin-top: 8px;
 }
 
@@ -227,8 +268,8 @@ async function doLogout() {
 }
 
 .quick-label {
-  font-size: 12px;
-  color: var(--text-secondary);
+  font-size: 12.5px;
+  color: var(--text-muted);
   margin-right: 4px;
 }
 </style>
