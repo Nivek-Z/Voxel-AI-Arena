@@ -14,18 +14,12 @@ const props = withDefaults(
   }
 );
 
-interface Particle {
-  // Golden-angle concentric base coordinates (normalized)
-  baseAngle: number;
-  baseRadius: number;
-  jitterX: number;
-  jitterY: number;
+interface GridDot {
+  hx: number; // home x
+  hy: number; // home y
   phase: number;
-  orbitSpeed: number;
-  thickness: number;
-  lenScale: number;
-  isDust: boolean;
-  hueJitter: number;
+  sizeVar: number;
+  lenVar: number;
 }
 
 const canvasRef = ref<HTMLCanvasElement | null>(null);
@@ -34,33 +28,32 @@ let rafId = 0;
 let width = 0;
 let height = 0;
 let dpr = 1;
-let particles: Particle[] = [];
+let dots: GridDot[] = [];
 
-// Spring-smoothed gravitational focus
-let targetX = 0.5;
-let targetY = 0.48;
-let focusX = 0.5;
-let focusY = 0.48;
-let velX = 0;
-let velY = 0;
-let pointerInside = false;
+// Smoothly damped ring center (tracks cursor softly like antigravity.google)
+let targetX = 0;
+let targetY = 0;
+let ringX = 0;
+let ringY = 0;
+let hasPointer = false;
 
-// Rich Antigravity-inspired spectral ring palette (cobalt -> violet -> coral crimson -> sunlit amber)
-const STOPS: [number, [number, number, number]][] = [
-  [0.0, [41, 102, 255]],   // Royal Cobalt Blue
-  [0.24, [116, 92, 245]],  // Luminous Violet
-  [0.48, [230, 68, 104]],  // Coral Rose
-  [0.72, [244, 166, 42]],  // Sunlit Amber
-  [0.88, [72, 134, 255]],  // Sky Cobalt
-  [1.0, [41, 102, 255]],   // Wrap
+// Smooth Google-inspired spectral gradient along the ring:
+// predominantly luminous cobalt blue sweeping softly through violet, rose, and warm gold
+const SPECTRUM: [number, [number, number, number]][] = [
+  [0.0, [43, 108, 246]],   // Cobalt Blue (#2B6CF6)
+  [0.36, [54, 114, 248]],  // Bright Blue
+  [0.54, [126, 94, 232]],  // Soft Violet
+  [0.70, [226, 78, 110]],  // Coral Rose
+  [0.84, [242, 178, 58]],  // Warm Amber
+  [1.0, [43, 108, 246]],   // Back to Cobalt
 ];
 
-function sampleSpectrum(tNorm: number): [number, number, number] {
+function sampleRingColor(tNorm: number): [number, number, number] {
   const n = ((tNorm % 1) + 1) % 1;
   let i = 0;
-  while (i < STOPS.length - 2 && n > STOPS[i + 1][0]) i++;
-  const [t0, c0] = STOPS[i];
-  const [t1, c1] = STOPS[i + 1];
+  while (i < SPECTRUM.length - 2 && n > SPECTRUM[i + 1][0]) i++;
+  const [t0, c0] = SPECTRUM[i];
+  const [t1, c1] = SPECTRUM[i + 1];
   const f = (n - t0) / Math.max(0.0001, t1 - t0);
   return [
     Math.round(c0[0] + (c1[0] - c0[0]) * f),
@@ -69,54 +62,40 @@ function sampleSpectrum(tNorm: number): [number, number, number] {
   ];
 }
 
-function seedParticles() {
-  particles = [];
-  let s = props.variant === "dark" ? 9187 : 2026;
+function buildGrid() {
+  dots = [];
+  if (width <= 1 || height <= 1) return;
+
+  // Evenly-spaced jittered Poisson-like grid across the viewport (stationary home positions)
+  const spacing = props.variant === "dark" ? 36 : 34;
+  const cols = Math.ceil(width / spacing) + 2;
+  const rows = Math.ceil(height / spacing) + 2;
+
+  let seed = props.variant === "dark" ? 7331 : 4099;
   const rand = () => {
-    s = (s * 1664525 + 1013904223) >>> 0;
-    return s / 4294967296;
+    seed = (seed * 1664525 + 1013904223) >>> 0;
+    return seed / 4294967296;
   };
 
-  const goldenAngle = Math.PI * (3 - Math.sqrt(5));
-  const capsuleCount = props.variant === "dark" ? 260 : 460;
-  const dustCount = props.variant === "dark" ? 130 : 260;
+  const offsetX = (width - (cols - 1) * spacing) * 0.5;
+  const offsetY = (height - (rows - 1) * spacing) * 0.5;
 
-  // Layer A: Structured golden-angle ring capsules (organic, evenly distributed, zero clumping)
-  for (let i = 0; i < capsuleCount; i++) {
-    const u = (i + 0.5) / capsuleCount;
-    const baseAngle = i * goldenAngle + (rand() - 0.5) * 0.14;
-    const baseRadius = props.variant === "dark"
-      ? 0.14 + Math.sqrt(u) * 1.02
-      : 0.24 + Math.sqrt(u) * 0.88;
-    particles.push({
-      baseAngle,
-      baseRadius,
-      jitterX: (rand() - 0.5) * 0.045,
-      jitterY: (rand() - 0.5) * 0.045,
-      phase: rand() * Math.PI * 2,
-      orbitSpeed: (0.04 + rand() * 0.06) * (i % 2 === 0 ? 1 : -0.7),
-      thickness: 1.85 + rand() * 1.25,
-      lenScale: 0.72 + rand() * 0.78,
-      isDust: false,
-      hueJitter: (rand() - 0.5) * 0.04,
-    });
-  }
-
-  // Layer B: Delicate micro-dust grains for airy atmospheric depth
-  for (let i = 0; i < dustCount; i++) {
-    const u = (i + 0.5) / dustCount;
-    particles.push({
-      baseAngle: i * goldenAngle * 1.37 + rand() * 0.5,
-      baseRadius: 0.20 + Math.sqrt(u) * 1.04,
-      jitterX: (rand() - 0.5) * 0.07,
-      jitterY: (rand() - 0.5) * 0.07,
-      phase: rand() * Math.PI * 2,
-      orbitSpeed: (0.02 + rand() * 0.04) * (rand() > 0.5 ? 1 : -1),
-      thickness: 0.8 + rand() * 0.65,
-      lenScale: 0,
-      isDust: true,
-      hueJitter: (rand() - 0.5) * 0.05,
-    });
+  for (let r = 0; r < rows; r++) {
+    for (let c = 0; c < cols; c++) {
+      // Hexagonal stagger + controlled organic jitter so spacing feels natural without clumping
+      const hexShift = (r % 2) * (spacing * 0.5);
+      const jx = (rand() - 0.5) * spacing * 0.68;
+      const jy = (rand() - 0.5) * spacing * 0.68;
+      const hx = offsetX + c * spacing + hexShift + jx;
+      const hy = offsetY + r * spacing + jy;
+      dots.push({
+        hx,
+        hy,
+        phase: rand() * Math.PI * 2,
+        sizeVar: 0.82 + rand() * 0.38,
+        lenVar: 0.78 + rand() * 0.44,
+      });
+    }
   }
 }
 
@@ -133,23 +112,30 @@ function resize() {
   if (ctx) {
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
   }
+  if (!hasPointer) {
+    ringX = props.variant === "dark" ? width * 0.68 : width * 0.5;
+    ringY = height * 0.48;
+    targetX = ringX;
+    targetY = ringY;
+  }
+  buildGrid();
 }
 
 function onPointerMove(e: PointerEvent) {
   const canvas = canvasRef.value;
   if (!canvas) return;
   const rect = canvas.getBoundingClientRect();
-  if (e.clientY < rect.top - 100 || e.clientY > rect.bottom + 100) {
-    pointerInside = false;
+  if (e.clientY < rect.top - 80 || e.clientY > rect.bottom + 80) {
+    hasPointer = false;
     return;
   }
-  pointerInside = true;
-  targetX = Math.max(0.06, Math.min(0.94, (e.clientX - rect.left) / Math.max(1, rect.width)));
-  targetY = Math.max(0.06, Math.min(0.94, (e.clientY - rect.top) / Math.max(1, rect.height)));
+  hasPointer = true;
+  targetX = e.clientX - rect.left;
+  targetY = e.clientY - rect.top;
 }
 
 function onPointerLeave() {
-  pointerInside = false;
+  hasPointer = false;
 }
 
 function draw(now: number) {
@@ -158,83 +144,68 @@ function draw(now: number) {
 
   const t = now * 0.001;
 
-  // Silky spring physics toward cursor (or gentle figure-8 breathing when idle)
-  const restX = props.variant === "dark" ? 0.68 + Math.cos(t * 0.32) * 0.04 : 0.5 + Math.cos(t * 0.28) * 0.035;
-  const restY = props.variant === "dark" ? 0.50 + Math.sin(t * 0.26) * 0.04 : 0.48 + Math.sin(t * 0.24) * 0.025;
-  const goalX = pointerInside ? targetX : restX;
-  const goalY = pointerInside ? targetY : restY;
+  // Idle resting center gently breathes; active pointer glides smoothly
+  const idleX = (props.variant === "dark" ? width * 0.68 : width * 0.5) + Math.cos(t * 0.35) * 26;
+  const idleY = height * 0.48 + Math.sin(t * 0.28) * 18;
+  const gx = hasPointer ? targetX : idleX;
+  const gy = hasPointer ? targetY : idleY;
 
-  velX = (velX + (goalX - focusX) * 0.012) * 0.86;
-  velY = (velY + (goalY - focusY) * 0.012) * 0.86;
-  focusX += velX;
-  focusY += velY;
+  // Smooth exponential ease (weightless antigravity follow)
+  ringX += (gx - ringX) * 0.055;
+  ringY += (gy - ringY) * 0.055;
 
   ctx.clearRect(0, 0, width, height);
 
-  const ptrPxX = width * focusX;
-  const ptrPxY = height * focusY;
+  // Compact ring radius matching antigravity.google proportions (tight, never sprawled to screen corners)
+  const baseR = props.variant === "dark"
+    ? Math.min(width * 0.28, height * 0.62, 260)
+    : Math.min(width * 0.26, height * 0.40, 310);
+  const bandWidth = props.variant === "dark" ? 115 : 108;
 
-  // Field center glides smoothly with cursor so the whole halo feels alive & gravitational
-  const originX = props.variant === "dark"
-    ? width * 0.66 + (ptrPxX - width * 0.66) * 0.34
-    : width * 0.50 + (ptrPxX - width * 0.50) * 0.36;
-  const originY = width > 0
-    ? height * 0.49 + (ptrPxY - height * 0.49) * 0.34
-    : height * 0.49;
+  for (let i = 0; i < dots.length; i++) {
+    const d = dots[i];
 
-  const rxScale = Math.max(width * 0.56, 440);
-  const ryScale = Math.max(height * 0.58, 340);
+    // Very subtle stationary micro-bob (1–2px) so the grid stays calm & tactile
+    const bx = d.hx + Math.sin(t * 0.7 + d.phase) * 1.8;
+    const by = d.hy + Math.cos(t * 0.6 + d.phase * 1.3) * 1.8;
 
-  for (let i = 0; i < particles.length; i++) {
-    const p = particles[i];
-
-    // Smooth radial breathing wave rippling outward across the ring
-    const ripple = Math.sin(p.baseRadius * 7.2 - t * 1.45 + p.phase * 0.4);
-    const waveOffset = ripple * 0.028;
-
-    const ang = p.baseAngle + t * p.orbitSpeed + Math.sin(t * 0.5 + p.phase) * 0.035;
-    const rad = p.baseRadius + waveOffset;
-
-    let x = originX + (Math.cos(ang) * rad + p.jitterX) * rxScale;
-    let y = originY + (Math.sin(ang) * rad + p.jitterY) * ryScale;
-
-    if (x < -24 || x > width + 24 || y < -24 || y > height + 24) continue;
-
-    // Gravitational deflection & elongation relative to live focus point
-    const dx = x - ptrPxX;
-    const dy = y - ptrPxY;
+    const dx = bx - ringX;
+    const dy = by - ringY;
     const dist = Math.hypot(dx, dy) || 1;
-    const ringCrest = Math.exp(-Math.pow((dist - 240) / 185, 2));
-    const nearPush = Math.exp(-Math.pow(dist / 130, 2));
+    const angle = Math.atan2(dy, dx);
 
-    // Gentle outward swell near pointer
-    x += (dx / dist) * nearPush * 26;
-    y += (dy / dist) * nearPush * 26;
+    // Subtle organic wave along the ring contour (breathing soap-bubble feel, not a rigid compass circle)
+    const organicR =
+      baseR +
+      Math.sin(angle * 2 + t * 0.65) * 24 +
+      Math.cos(angle * 3 - t * 0.48) * 14 +
+      Math.sin(t * 0.9) * 10;
 
-    const radialAngle = Math.atan2(y - ptrPxY, x - ptrPxX);
+    // Gaussian ring-band activation (0 far inside/outside, 1 right on the ring crest)
+    const deltaR = dist - organicR;
+    const band = Math.exp(-(deltaR * deltaR) / (2 * bandWidth * bandWidth));
+
+    // Gentle outward radial displacement right on the ring crest (only a few pixels)
+    const push = band * 8.5;
+    const x = bx + (dx / dist) * push;
+    const y = by + (dy / dist) * push;
 
     if (props.variant === "dark") {
-      // Dark CTA banner: luminous cobalt & ice blue particles, dimmer behind left text
-      const leftClear = Math.max(0.18, Math.min(1, (x - width * 0.14) / (width * 0.38)));
-      const alpha = (p.isDust ? 0.32 : 0.42 + ringCrest * 0.52 + ripple * 0.1) * leftClear;
-      if (alpha <= 0.03) continue;
-
-      const blueMix = 0.5 + 0.5 * ripple;
-      const rCol = Math.round(52 + blueMix * 56);
-      const gCol = Math.round(124 + blueMix * 52);
-      const bCol = 255;
-
-      if (p.isDust) {
-        ctx.fillStyle = `rgba(${rCol}, ${gCol}, ${bCol}, ${Math.min(0.75, alpha).toFixed(3)})`;
+      // Dark CTA card: faint tiny dots everywhere, blooming into crisp compact cobalt capsules on the ring
+      if (band < 0.07) {
+        ctx.fillStyle = "rgba(120, 155, 220, 0.14)";
         ctx.beginPath();
-        ctx.arc(x, y, p.thickness, 0, Math.PI * 2);
+        ctx.arc(x, y, 0.85, 0, Math.PI * 2);
         ctx.fill();
       } else {
-        const len = (2.8 + ringCrest * 6.8 + Math.max(0, ripple) * 2.0) * p.lenScale;
-        const hx = Math.cos(radialAngle) * len * 0.5;
-        const hy = Math.sin(radialAngle) * len * 0.5;
-        ctx.strokeStyle = `rgba(${rCol}, ${gCol}, ${bCol}, ${Math.min(0.95, alpha).toFixed(3)})`;
-        ctx.lineWidth = p.thickness * (0.85 + ringCrest * 0.32);
+        const len = (1.4 + band * 4.4) * d.lenVar;
+        const lw = (1.1 + band * 1.1) * d.sizeVar;
+        const alpha = 0.18 + band * 0.74;
+        const hx = Math.cos(angle) * len * 0.5;
+        const hy = Math.sin(angle) * len * 0.5;
+
+        ctx.strokeStyle = `rgba(68, 134, 255, ${alpha.toFixed(3)})`;
+        ctx.lineWidth = lw;
         ctx.lineCap = "round";
         ctx.beginPath();
         ctx.moveTo(x - hx, y - hy);
@@ -244,47 +215,39 @@ function draw(now: number) {
       continue;
     }
 
-    // Light Hero: keep crisp pure-white sanctuary behind centered headline & buttons
-    const cDx = (x - width * 0.5) / Math.max(width * 0.31, 250);
-    const cDy = (y - height * 0.47) / Math.max(height * 0.27, 155);
-    const centerDist = Math.hypot(cDx, cDy);
-    const innerMask = Math.max(0, Math.min(1, (centerDist - 0.66) / 0.44));
-    const outerMask = Math.max(0.08, Math.min(1, 1.55 - centerDist * 0.34));
-    const mask = innerMask * outerMask;
-    if (mask < 0.03) continue;
-
-    // Color flows smoothly around the halo (blue top-left -> violet -> rose -> amber bottom-right)
-    const colorTheta = Math.atan2(y - height * 0.46, x - width * 0.5);
-    const normHue = ((colorTheta + Math.PI * 1.15) / (Math.PI * 2)) + p.hueJitter;
-    const [cr, cg, cb] = sampleSpectrum(normHue);
-
-    if (p.isDust) {
-      const alpha = mask * (0.28 + ringCrest * 0.36);
-      ctx.fillStyle = `rgba(${cr}, ${cg}, ${cb}, ${alpha.toFixed(3)})`;
+    // Light Hero: keep quiet whisper-faint ambient dots outside/inside, crisp compact colored rice-grains on the ring
+    if (band < 0.06) {
+      // Whisper-faint ambient dust dot (barely there, preserves pure white whitespace)
+      ctx.fillStyle = "rgba(155, 165, 185, 0.18)";
       ctx.beginPath();
-      ctx.arc(x, y, p.thickness, 0, Math.PI * 2);
+      ctx.arc(x, y, 0.8, 0, Math.PI * 2);
       ctx.fill();
-    } else {
-      // Plump rounded capsules that swell cleanly on the luminous halo ridge
-      const ridgeBoost = 0.52 + ringCrest * 0.44 + Math.max(0, ripple) * 0.14;
-      const alpha = Math.min(0.94, mask * ridgeBoost);
-      const len = (2.6 + ringCrest * 6.4 + Math.max(0, ripple) * 1.8) * p.lenScale;
-      const hx = Math.cos(radialAngle) * len * 0.5;
-      const hy = Math.sin(radialAngle) * len * 0.5;
-
-      ctx.strokeStyle = `rgba(${cr}, ${cg}, ${cb}, ${alpha.toFixed(3)})`;
-      ctx.lineWidth = p.thickness * (0.85 + ringCrest * 0.35);
-      ctx.lineCap = "round";
-      ctx.beginPath();
-      ctx.moveTo(x - hx, y - hy);
-      ctx.lineTo(x + hx, y + hy);
-      ctx.stroke();
+      continue;
     }
+
+    // Color smoothly flows around the ring perimeter (mostly cobalt blue with soft violet/rose/gold arc)
+    const hueNorm = (angle + Math.PI * 0.92) / (Math.PI * 2) + t * 0.015;
+    const [rCol, gCol, bCol] = sampleRingColor(hueNorm);
+
+    // Compact crisp capsule: max ~5.2px long × ~2.1px thick (NEVER giant long streaks!)
+    const len = (1.2 + band * 4.1) * d.lenVar;
+    const lw = (1.1 + band * 1.05) * d.sizeVar;
+    const alpha = Math.min(0.92, 0.14 + band * 0.78);
+
+    const hx = Math.cos(angle) * len * 0.5;
+    const hy = Math.sin(angle) * len * 0.5;
+
+    ctx.strokeStyle = `rgba(${rCol}, ${gCol}, ${bCol}, ${alpha.toFixed(3)})`;
+    ctx.lineWidth = lw;
+    ctx.lineCap = "round";
+    ctx.beginPath();
+    ctx.moveTo(x - hx, y - hy);
+    ctx.lineTo(x + hx, y + hy);
+    ctx.stroke();
   }
 }
 
 onMounted(() => {
-  seedParticles();
   resize();
   window.addEventListener("resize", resize);
   window.addEventListener("pointermove", onPointerMove, { passive: true });
