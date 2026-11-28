@@ -168,7 +168,7 @@ class Command(BaseCommand):
                 pkg_root = adir / "package_files"
                 if pkg_root.is_dir():
                     for fpath in sorted(pkg_root.rglob("*")):
-                        if fpath.is_file():
+                        if fpath.is_file() and not fpath.name.startswith("."):
                             rel = fpath.relative_to(pkg_root).as_posix()
                             pkg_files[rel] = fpath.read_text(encoding="utf-8")
 
