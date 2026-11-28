@@ -1,2 +1,5 @@
-# Exclude vendored third-party physics engines (Jolt Physics, nlohmann/json) and bundled arena assets from GitHub language stats
+# Exclude vendored third-party physics engines (Jolt Physics, nlohmann/json) and bundled arena assets from GitHub language stats.
+# Note: backend/builtin_assets/.gitattributes also sets `* linguist-vendored` because libgit2's
+# fnmatch does not always recurse `**` across nested subdirectories.
 backend/builtin_assets/** linguist-vendored
+backend/builtin_assets/**/* linguist-vendored

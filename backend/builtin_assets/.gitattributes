@@ -1,0 +1,3 @@
+# Mark all bundled arena assets and vendored physics engines (Jolt Physics, nlohmann/json)
+# as vendored so GitHub Linguist / libgit2 excludes all nested subdirectories at every depth.
+* linguist-vendored
