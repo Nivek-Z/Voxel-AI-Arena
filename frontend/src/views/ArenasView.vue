@@ -1,8 +1,8 @@
 <template>
   <div class="home-page">
-    <!-- FULL-VIEWPORT AIRY HERO WITH LUMINOUS GRAVITATIONAL PARTICLE HALO -->
+    <!-- FULL-VIEWPORT AIRY HERO WITH BIGFATFISH x GARGANTUA BLACK HOLE PARTICLE FIELD -->
     <section class="hero-stage">
-      <ParticleField variant="hero" />
+      <BlackHoleFishField />
 
       <div class="hero-content">
         <div class="hero-brand">
@@ -111,6 +111,7 @@ import { onMounted, ref } from "vue";
 import { useRouter } from "vue-router";
 import { apiRequest } from "../lib/api";
 import ParticleField from "../components/ParticleField.vue";
+import BlackHoleFishField from "../components/BlackHoleFishField.vue";
 import VoxelMark from "../components/VoxelMark.vue";
 
 const router = useRouter();
@@ -145,9 +146,9 @@ onMounted(async () => {
   position: relative;
   min-height: calc(100svh - 56px);
   display: flex;
-  align-items: center;
-  justify-content: center;
-  padding: 48px 28px 72px;
+  align-items: flex-start;
+  justify-content: flex-end;
+  padding: clamp(96px, 14vh, 148px) clamp(36px, 7vw, 128px) 120px;
   overflow: hidden;
 }
 
@@ -156,9 +157,26 @@ onMounted(async () => {
   z-index: 2;
   display: flex;
   flex-direction: column;
-  align-items: center;
-  text-align: center;
-  max-width: 860px;
+  align-items: flex-start;
+  text-align: left;
+  width: min(560px, 50%);
+}
+
+@media (max-width: 980px) {
+  .hero-stage {
+    align-items: flex-end;
+    justify-content: center;
+    padding: 310px 24px 80px;
+  }
+  .hero-content {
+    align-items: center;
+    text-align: center;
+    width: 100%;
+    padding: 24px;
+    border-radius: 28px;
+    background: rgba(255, 255, 255, 0.78);
+    backdrop-filter: blur(8px);
+  }
 }
 
 .hero-brand {
@@ -166,39 +184,45 @@ onMounted(async () => {
   align-items: center;
   gap: 10px;
   font-family: var(--font-display);
-  font-size: 18px;
+  font-size: 17px;
   font-weight: 500;
   letter-spacing: -0.02em;
   color: var(--text);
-  margin-bottom: 24px;
+  margin-bottom: 20px;
 }
 
 .hero-headline {
   margin: 0;
   font-family: var(--font-display);
-  font-size: clamp(40px, 5.2vw, 68px);
+  font-size: clamp(38px, 4.6vw, 62px);
   font-weight: 450;
-  line-height: 1.13;
+  line-height: 1.14;
   letter-spacing: -0.03em;
   color: var(--text);
   text-wrap: balance;
 }
 
 .hero-sub {
-  margin: 22px 0 0;
-  font-size: 17px;
+  margin: 20px 0 0;
+  font-size: 16.5px;
   line-height: 1.55;
   color: var(--text-secondary);
-  max-width: 520px;
+  max-width: 480px;
 }
 
 .hero-actions {
-  margin-top: 36px;
+  margin-top: 32px;
   display: flex;
   align-items: center;
-  justify-content: center;
+  justify-content: flex-start;
   gap: 12px;
   flex-wrap: wrap;
+}
+
+@media (max-width: 980px) {
+  .hero-actions {
+    justify-content: center;
+  }
 }
 
 .arenas-section {
