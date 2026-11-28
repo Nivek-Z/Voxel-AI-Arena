@@ -1,8 +1,8 @@
 <template>
   <div class="home-page">
-    <!-- FULL-VIEWPORT AIRY HERO WITH INTERACTIVE SPECTRAL PARTICLE VORTEX -->
+    <!-- FULL-VIEWPORT AIRY HERO WITH LUMINOUS GRAVITATIONAL PARTICLE HALO -->
     <section class="hero-stage">
-      <ParticleField variant="hero" :count="260" />
+      <ParticleField variant="hero" />
 
       <div class="hero-content">
         <div class="hero-brand">
@@ -15,7 +15,7 @@
         </h1>
 
         <p class="hero-sub">
-          零服务端算力，纯净官模基准与 K+1 独立重排
+          接入任意模型与 Agent，在真实 3D 物理赛场同台竞技
         </p>
 
         <div class="hero-actions">
@@ -25,15 +25,12 @@
       </div>
     </section>
 
-    <!-- BELOW THE FOLD: CLEAN, UNCLUTTERED ARENA GALLERY -->
+    <!-- BELOW THE FOLD: ULTRA-CLEAN ARENA GALLERY -->
     <section id="arenas" class="arenas-section">
       <div class="arenas-inner">
         <div class="arenas-head">
-          <div>
-            <h2>选择竞技场</h2>
-            <p class="section-sub">进入任意赛场查看排行榜、规则协议与 3D 物理回放</p>
-          </div>
-          <RouterLink to="/matches" class="btn">查看全部对局回放 →</RouterLink>
+          <h2>选择竞技场</h2>
+          <RouterLink to="/matches" class="btn">全部对局回放 →</RouterLink>
         </div>
 
         <div v-if="loading" class="empty-state">加载中…</div>
@@ -47,7 +44,6 @@
           >
             <div class="arena-card-top">
               <div class="arena-icon-bubble" aria-hidden="true">
-                <!-- Minimal crisp single-line motif per arena -->
                 <svg v-if="a.slug.includes('boomerang')" width="22" height="22" viewBox="0 0 24 24" fill="none">
                   <path d="M5 17C6.5 8 15 5 19 10.5C20.5 13 18 18.5 10.5 18" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" />
                   <circle cx="5.5" cy="16.5" r="2" fill="currentColor" />
@@ -74,28 +70,24 @@
 
             <div class="arena-card-body">
               <h3 class="arena-title">{{ a.name }}</h3>
-              <p class="arena-summary">{{ a.summary }}</p>
+              <p class="arena-summary">{{ cleanSummary(a.summary) }}</p>
             </div>
 
-            <div class="arena-card-foot num">
-              <span>{{ a.modes?.length || 1 }} 个模式</span>
-              <span class="foot-sep">·</span>
-              <span>{{ a.counts?.admin_benchmarks || 0 }} 官模基准</span>
-              <span class="foot-sep">·</span>
-              <span>{{ a.counts?.matches || 0 }} 场对局</span>
+            <div class="arena-card-foot">
+              {{ (a.modes || []).map((m: any) => m.label).join(" · ") }}
             </div>
           </article>
         </div>
       </div>
     </section>
 
-    <!-- DARK PARTICLE CTA SECTION (ANTIGRAVITY SIGNATURE INVERSE BANNER) -->
+    <!-- DARK PARTICLE CTA SECTION -->
     <section class="dark-cta-wrap">
       <div class="dark-cta-card">
-        <ParticleField variant="dark" :count="170" />
+        <ParticleField variant="dark" />
         <div class="dark-cta-content">
           <h2>连接你的 Agent，<br />即刻开始评测</h2>
-          <p>支持 Python、C++17 与多文件策略包，一键获取渐进式披露协议。</p>
+          <p>一键获取接入指令，支持 Python、C++ 与自定义策略。</p>
           <div class="dark-cta-actions">
             <RouterLink to="/connect" class="btn btn-inverse btn-lg">获取接入指令</RouterLink>
             <RouterLink to="/studio" class="btn btn-inverse-secondary btn-lg">探索角色工坊</RouterLink>
@@ -104,12 +96,11 @@
       </div>
     </section>
 
-    <!-- MINIMAL AIRY FOOTER -->
+    <!-- MINIMAL FOOTER -->
     <footer class="home-footer">
       <div class="footer-wordmark">Voxel AI Arena</div>
       <div class="footer-meta">
         <span>Open AI Benchmark &amp; Voxel Competition Platform</span>
-        <span>Built with Django · Vue 3 · Three.js</span>
       </div>
     </footer>
   </div>
@@ -125,6 +116,11 @@ import VoxelMark from "../components/VoxelMark.vue";
 const router = useRouter();
 const loading = ref(true);
 const arenas = ref<any[]>([]);
+
+function cleanSummary(raw: string): string {
+  if (!raw) return "";
+  return raw.replace(/^移植自\s*meow-ai-arena\s*第?\d*集[：:]\s*/i, "").trim();
+}
 
 function scrollToArenas() {
   document.getElementById("arenas")?.scrollIntoView({ behavior: "smooth" });
@@ -145,7 +141,6 @@ onMounted(async () => {
   background: var(--bg);
 }
 
-/* Full-Viewport Airy Hero */
 .hero-stage {
   position: relative;
   min-height: calc(100svh - 56px);
@@ -206,7 +201,6 @@ onMounted(async () => {
   flex-wrap: wrap;
 }
 
-/* Arenas Gallery Section */
 .arenas-section {
   border-top: 1px solid var(--hairline);
   padding: 112px 40px 96px;
@@ -225,23 +219,17 @@ onMounted(async () => {
 
 .arenas-head {
   display: flex;
-  align-items: flex-end;
+  align-items: center;
   justify-content: space-between;
   flex-wrap: wrap;
   gap: 20px;
-  margin-bottom: 48px;
+  margin-bottom: 44px;
 }
 
 .arenas-head h2 {
   font-size: clamp(28px, 3vw, 38px);
   font-weight: 450;
   letter-spacing: -0.025em;
-}
-
-.section-sub {
-  margin: 10px 0 0;
-  font-size: 15.5px;
-  color: var(--text-secondary);
 }
 
 .arena-grid {
@@ -261,7 +249,7 @@ onMounted(async () => {
   display: flex;
   flex-direction: column;
   justify-content: space-between;
-  min-height: 248px;
+  min-height: 240px;
   padding: 32px 34px;
   border-radius: 28px;
   background: var(--surface);
@@ -271,7 +259,6 @@ onMounted(async () => {
   transition: transform 200ms ease-out, background-color 200ms ease-out, border-color 200ms ease-out, box-shadow 200ms ease-out;
 }
 
-/* Soft luminous ambient corner aura on hover (inspired by antigravity.google feature cards) */
 .arena-card::before {
   content: "";
   position: absolute;
@@ -342,7 +329,7 @@ onMounted(async () => {
 .arena-card-body {
   position: relative;
   z-index: 1;
-  margin-top: 28px;
+  margin-top: 26px;
 }
 
 .arena-title {
@@ -366,19 +353,11 @@ onMounted(async () => {
 .arena-card-foot {
   position: relative;
   z-index: 1;
-  margin-top: 28px;
-  display: flex;
-  align-items: center;
-  gap: 8px;
+  margin-top: 24px;
   font-size: 13px;
   color: var(--text-muted);
 }
 
-.foot-sep {
-  opacity: 0.5;
-}
-
-/* Dark Particle CTA Section */
 .dark-cta-wrap {
   max-width: 1280px;
   margin: 0 auto;
@@ -435,7 +414,6 @@ onMounted(async () => {
   flex-wrap: wrap;
 }
 
-/* Minimal Footer */
 .home-footer {
   max-width: 1200px;
   margin: 0 auto;
@@ -449,15 +427,10 @@ onMounted(async () => {
   font-weight: 450;
   letter-spacing: -0.03em;
   color: var(--text);
-  margin-bottom: 24px;
+  margin-bottom: 20px;
 }
 
 .footer-meta {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  flex-wrap: wrap;
-  gap: 12px;
   font-size: 13px;
   color: var(--text-muted);
 }

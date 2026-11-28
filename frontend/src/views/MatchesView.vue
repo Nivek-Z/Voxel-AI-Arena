@@ -1,62 +1,44 @@
 <template>
   <div class="page-shell">
     <section class="section">
-      <div class="section-head">
-        <div>
-          <h1>对局回放</h1>
-          <p class="page-sub">浏览各竞技场的近期实战与官方基准评测回放</p>
-        </div>
+      <div class="section-head" style="margin-bottom: 32px;">
+        <h1>对局回放</h1>
         <div class="segmented">
           <button :class="{ active: trackFilter === '' }" @click="setFilter('')">全部</button>
-          <button :class="{ active: trackFilter === 'player_ranked' }" @click="setFilter('player_ranked')">玩家评测</button>
-          <button :class="{ active: trackFilter === 'admin_benchmark' }" @click="setFilter('admin_benchmark')">管理员基准</button>
-          <button :class="{ active: trackFilter === 'player_vs_official' }" @click="setFilter('player_vs_official')">单局切磋</button>
+          <button :class="{ active: trackFilter === 'player_ranked' }" @click="setFilter('player_ranked')">玩家</button>
+          <button :class="{ active: trackFilter === 'admin_benchmark' }" @click="setFilter('admin_benchmark')">官方</button>
+          <button :class="{ active: trackFilter === 'player_vs_official' }" @click="setFilter('player_vs_official')">切磋</button>
         </div>
       </div>
 
       <div v-if="loading" class="empty-state">加载中…</div>
       <div v-else-if="!matches.length" class="empty-state">暂无对局记录</div>
-      <table v-else class="data-table">
-        <thead>
-          <tr>
-            <th style="width: 72px;">#</th>
-            <th>竞技场</th>
-            <th>赛道</th>
-            <th>参赛角色</th>
-            <th>结果</th>
-            <th class="right">操作</th>
-          </tr>
-        </thead>
-        <tbody>
-          <tr
-            v-for="m in matches"
-            :key="m.id"
-            class="clickable"
-            @click="router.push(`/matches/${m.id}`)"
-          >
-            <td class="mono num" style="color: var(--text-muted);">#{{ m.id }}</td>
-            <td>
-              <span style="font-weight: 500;">{{ m.arena_name }}</span>
-              <span class="cell-inline-meta">{{ m.mode_key }} · {{ m.map_name }}</span>
-            </td>
-            <td>
-              <span class="track-label" :class="`track-label--${m.track}`">{{ trackLabel(m.track) }}</span>
-            </td>
-            <td>
-              <div class="participants-inline">
-                <span v-for="p in m.participants" :key="p.seat" class="participant-chip">
-                  <span class="color-dot" :style="{ background: p.color }"></span>
-                  <span :style="{ fontWeight: p.is_winner ? 600 : 400 }">{{ p.display_name }}</span>
-                </span>
-              </div>
-            </td>
-            <td style="color: var(--text-secondary);">{{ m.summary }}</td>
-            <td class="right" style="white-space: nowrap;">
-              <span class="watch-link">观看回放 →</span>
-            </td>
-          </tr>
-        </tbody>
-      </table>
+      <div v-else class="match-list">
+        <div
+          v-for="m in matches"
+          :key="m.id"
+          class="match-row"
+          @click="router.push(`/matches/${m.id}`)"
+        >
+          <div class="match-left">
+            <div class="match-headline">{{ cleanName(m.summary) || m.arena_name }}</div>
+            <div class="match-sub">
+              <span>{{ m.arena_name }}</span>
+              <span v-if="!trackFilter">· {{ trackLabel(m.track) }}</span>
+            </div>
+          </div>
+
+          <div class="match-players">
+            <span v-for="(p, idx) in (m.participants || []).slice(0, 4)" :key="p.seat" class="player-item">
+              <span v-if="idx > 0" class="vs-sep">·</span>
+              <span class="color-dot" :style="{ background: p.color }"></span>
+              <span :class="{ 'is-winner': p.is_winner }">{{ cleanName(p.display_name) }}</span>
+            </span>
+          </div>
+
+          <span class="match-cta">观看 →</span>
+        </div>
+      </div>
     </section>
   </div>
 </template>
@@ -71,11 +53,15 @@ const loading = ref(true);
 const matches = ref<any[]>([]);
 const trackFilter = ref("");
 
+function cleanName(name: string) {
+  return String(name || "").replace(/^\[官模\]\s*/, "");
+}
+
 function trackLabel(t: string) {
   if (t === "player_ranked") return "玩家评测";
   if (t === "admin_benchmark") return "官模基准";
   if (t === "player_vs_official") return "单局切磋";
-  return t;
+  return "";
 }
 
 async function loadMatches() {
@@ -98,53 +84,97 @@ onMounted(loadMatches);
 </script>
 
 <style scoped>
-.page-sub {
-  margin: 8px 0 0;
-  font-size: 14.5px;
-  color: var(--text-secondary);
+.match-list {
+  display: flex;
+  flex-direction: column;
+  border-top: 1px solid var(--hairline);
 }
 
-.cell-inline-meta {
-  margin-left: 10px;
-  font-size: 12.5px;
+.match-row {
+  display: grid;
+  grid-template-columns: minmax(220px, 1fr) minmax(0, 1.4fr) auto;
+  align-items: center;
+  gap: 24px;
+  padding: 20px 16px;
+  border-bottom: 1px solid var(--hairline);
+  border-radius: 14px;
+  cursor: pointer;
+  transition: background-color 150ms ease-out;
+}
+
+.match-row:hover {
+  background: var(--surface);
+}
+
+@media (max-width: 820px) {
+  .match-row {
+    grid-template-columns: 1fr auto;
+    gap: 10px 16px;
+  }
+  .match-players {
+    grid-column: 1 / -1;
+  }
+}
+
+.match-left {
+  min-width: 0;
+}
+
+.match-headline {
+  font-size: 15.5px;
+  font-weight: 500;
+  color: var(--text);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.match-sub {
+  margin-top: 4px;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 13px;
   color: var(--text-muted);
 }
 
-.track-label {
-  font-size: 13px;
-  color: var(--text-secondary);
-  white-space: nowrap;
-}
-
-.track-label--admin_benchmark {
-  color: var(--accent);
-  font-weight: 500;
-}
-
-.track-label--player_vs_official {
-  color: var(--warning);
-}
-
-.participants-inline {
+.match-players {
   display: flex;
+  align-items: center;
   flex-wrap: wrap;
-  gap: 12px;
+  gap: 6px 8px;
+  font-size: 13.5px;
+  color: var(--text-secondary);
 }
 
-.participant-chip {
+.player-item {
   display: inline-flex;
   align-items: center;
   gap: 6px;
-  font-size: 13.5px;
+  white-space: nowrap;
 }
 
-.watch-link {
+.player-item .is-winner {
+  color: var(--text);
+  font-weight: 500;
+}
+
+.vs-sep {
+  color: var(--text-muted);
+  opacity: 0.5;
+  margin-right: 2px;
+}
+
+.match-cta {
   font-size: 13.5px;
   font-weight: 500;
-  color: var(--text);
+  color: var(--text-muted);
+  white-space: nowrap;
+  transition: color 150ms ease-out, transform 150ms ease-out;
 }
 
-tr:hover .watch-link {
-  color: var(--accent);
+.match-row:hover .match-cta {
+  color: var(--text);
+  transform: translateX(2px);
 }
 </style>

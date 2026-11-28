@@ -28,8 +28,7 @@
             <thead>
               <tr>
                 <th>角色</th>
-                <th>体素外观</th>
-                <th>模型展示</th>
+                <th>外观</th>
                 <th class="right">操作</th>
               </tr>
             </thead>
@@ -42,27 +41,16 @@
                 @click="selectCharacter(c)"
               >
                 <td>
-                  <div style="display: flex; align-items: center; gap: 8px; font-weight: 600;">
+                  <div style="display: flex; align-items: center; gap: 10px; font-weight: 500;">
                     <span class="color-dot" :style="{ background: c.accent_color }"></span>
-                    {{ c.name }}
+                    <span>{{ c.name }}</span>
                   </div>
-                  <div class="mono" style="font-size: 12px; color: var(--text-secondary);">{{ c.slug }}</div>
                 </td>
                 <td style="color: var(--text-secondary);">{{ c.voxel.name }}</td>
-                <td>
-                  <span class="pill" :class="c.is_model_public ? 'pill--accent' : ''">
-                    {{ c.is_model_public ? `${c.model_name} / ${c.harness_name}` : "已隐藏模型" }}
-                  </span>
-                </td>
                 <td class="right" @click.stop>
-                  <div style="display: inline-flex; gap: 6px;">
-                    <button class="btn btn-sm btn-ghost" @click="togglePublic(c)">
-                      {{ c.is_model_public ? "隐藏" : "公开" }}
-                    </button>
-                    <button class="btn btn-sm btn-danger" :disabled="busy" @click="deleteCharacter(c)">
-                      删除
-                    </button>
-                  </div>
+                  <button class="btn btn-sm btn-ghost" :disabled="busy" @click="deleteCharacter(c)">
+                    删除
+                  </button>
                 </td>
               </tr>
             </tbody>
@@ -257,11 +245,9 @@
           <table v-if="filteredVoxels.length" class="data-table">
             <thead>
               <tr>
-                <th>体素名称</th>
-                <th>Slug</th>
-                <th>来源</th>
+                <th>名称</th>
                 <th class="right">方块数</th>
-                <th class="right">操作</th>
+                <th class="right"></th>
               </tr>
             </thead>
             <tbody>
@@ -273,28 +259,21 @@
                 @click="inspectVoxel(v)"
               >
                 <td>
-                  <div style="display: flex; align-items: center; gap: 8px; font-weight: 600;">
+                  <div style="display: flex; align-items: center; gap: 10px; font-weight: 500;">
                     <span class="color-dot" :style="{ background: v.primary_color }"></span>
-                    {{ v.name }}
+                    <span>{{ v.name }}</span>
                   </div>
                 </td>
-                <td class="mono" style="font-size: 12px; color: var(--text-secondary);">{{ v.slug }}</td>
-                <td>
-                  <span class="pill" :class="v.is_builtin ? '' : 'pill--accent'">
-                    {{ v.is_builtin ? "内置 MIT" : `自建 @${v.owner_username || "AI"}` }}
-                  </span>
-                </td>
-                <td class="right mono num">{{ v.voxel_count }}</td>
+                <td class="right mono num" style="color: var(--text-secondary);">{{ v.voxel_count }}</td>
                 <td class="right" @click.stop>
                   <button
                     v-if="!v.is_builtin && authState.user && (v.owner_username === authState.user.username || authState.user.is_admin)"
-                    class="btn btn-sm btn-danger"
+                    class="btn btn-sm btn-ghost"
                     :disabled="busy"
                     @click="deleteVoxel(v)"
                   >
                     删除
                   </button>
-                  <span v-else style="color: var(--accent); font-size: 13px;">查看</span>
                 </td>
               </tr>
             </tbody>
