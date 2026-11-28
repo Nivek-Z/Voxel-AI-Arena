@@ -4,13 +4,17 @@
 
 <script setup lang="ts">
 import { onBeforeUnmount, onMounted, ref } from "vue";
+import fishClosedUrl from "../assets/fish-closed.png";
+import fishOpenUrl from "../assets/fish-open.png";
 
 const props = withDefaults(
   defineProps<{
     variant?: "hero" | "dark";
+    showFish?: boolean;
   }>(),
   {
     variant: "hero",
+    showFish: false,
   }
 );
 
@@ -18,10 +22,18 @@ interface GridDot {
   hx: number;
   hy: number;
   phase: number;
-  depth: number; // 0.35..1.0 parallax & volumetric size depth
+  depth: number;
   sizeVar: number;
   lenVar: number;
   angleOffset: number;
+  // Interactive suction physics (ONLY activated when user's cursor ring guides particles near BigFatFish's mouth!)
+  suckX: number;
+  suckY: number;
+  suckVx: number;
+  suckVy: number;
+  captured: boolean;
+  suckColor: [number, number, number];
+  swallowFade: number; // 1 = normal, 0 = just swallowed -> quietly regrows at home spot
 }
 
 const canvasRef = ref<HTMLCanvasElement | null>(null);
@@ -32,7 +44,14 @@ let height = 0;
 let dpr = 1;
 let dots: GridDot[] = [];
 
-// Smooth zero-gravity spring physics for ring focus
+// Pure-white-ground watercolor sprites composited with `multiply` (0 cutout edges!)
+let imgClosed: HTMLImageElement | null = null;
+let imgOpen: HTMLImageElement | null = null;
+let closedReady = false;
+let openReady = false;
+let fishOpenAmount = 0;
+
+// Smooth zero-gravity spring physics for the Antigravity breathing halo
 let targetX = 0;
 let targetY = 0;
 let ringX = 0;
@@ -41,7 +60,6 @@ let velX = 0;
 let velY = 0;
 let hasPointer = false;
 
-// Smooth 2D value noise for organic aurora-like contour deformation (never rigid geometric symmetry)
 function hash2(ix: number, iy: number): number {
   const n = Math.sin(ix * 127.1 + iy * 311.7) * 43758.5453123;
   return n - Math.floor(n);
@@ -61,18 +79,17 @@ function noise2D(x: number, y: number): number {
   return a + (b - a) * ux + (c - a) * uy + (a - b - c + d) * ux * uy;
 }
 
-// Pure luminous color wheel (ZERO muddy blue->yellow RGB brown crossover!)
-// Flows smoothly: Cobalt -> Electric Indigo -> Violet -> Rose -> Coral Tangerine -> Amber -> Soft Pink -> Periwinkle -> Cobalt
+// Pure luminous Antigravity color wheel
 const SPECTRUM: [number, [number, number, number]][] = [
-  [0.0, [42, 108, 250]],   // Royal Cobalt Blue
-  [0.24, [58, 120, 252]],  // Luminous Sky Cobalt
-  [0.40, [118, 92, 246]],  // Vivid Indigo Violet
-  [0.54, [212, 74, 152]],  // Orchid Rose
-  [0.66, [238, 86, 98]],   // Coral Red
-  [0.77, [246, 162, 52]],  // Sunlit Amber
-  [0.86, [238, 102, 146]], // Soft Rose Bridge (prevents muddy brown!)
-  [0.93, [104, 114, 248]], // Periwinkle Bridge
-  [1.0, [42, 108, 250]],   // Wrap to Royal Cobalt
+  [0.0, [42, 108, 250]],
+  [0.24, [58, 120, 252]],
+  [0.40, [118, 92, 246]],
+  [0.54, [212, 74, 152]],
+  [0.66, [238, 86, 98]],
+  [0.77, [246, 162, 52]],
+  [0.86, [238, 102, 146]],
+  [0.93, [104, 114, 248]],
+  [1.0, [42, 108, 250]],
 ];
 
 function sampleRingColor(tNorm: number): [number, number, number] {
@@ -111,7 +128,6 @@ function buildGrid() {
       const hexShift = (r % 2) * (spacing * 0.5);
       const jx = (rand() - 0.5) * spacing * 0.74;
       const jy = (rand() - 0.5) * spacing * 0.74;
-      // Volumetric depth stratification (foreground plump capsules + midground + delicate background dust)
       const depth = 0.36 + Math.pow(rand(), 0.72) * 0.64;
       dots.push({
         hx: offsetX + c * spacing + hexShift + jx,
@@ -121,9 +137,31 @@ function buildGrid() {
         sizeVar: 0.85 + rand() * 0.32,
         lenVar: 0.78 + rand() * 0.44,
         angleOffset: (rand() - 0.5) * 0.14,
+        suckX: 0,
+        suckY: 0,
+        suckVx: 0,
+        suckVy: 0,
+        captured: false,
+        suckColor: [68, 128, 250],
+        swallowFade: 1,
       });
     }
   }
+}
+
+function loadFishSprites() {
+  if (!props.showFish || props.variant !== "hero") return;
+  imgClosed = new Image();
+  imgClosed.onload = () => {
+    closedReady = true;
+  };
+  imgClosed.src = fishClosedUrl;
+
+  imgOpen = new Image();
+  imgOpen.onload = () => {
+    openReady = true;
+  };
+  imgOpen.src = fishOpenUrl;
 }
 
 function resize() {
@@ -165,50 +203,108 @@ function onPointerLeave() {
   hasPointer = false;
 }
 
+let lastTime = 0;
+
 function draw(now: number) {
   rafId = requestAnimationFrame(draw);
   if (!ctx || width <= 1 || height <= 1) return;
 
+  const dt = lastTime ? Math.min(0.05, (now - lastTime) / 1000) : 0.016;
+  lastTime = now;
   const t = now * 0.001;
 
-  // Weightless organic idle center drift + spring-damped cursor inertia
+  // Exact checkpoint Antigravity breathing & spring cursor follow
   const idleX = (props.variant === "dark" ? width * 0.68 : width * 0.5) + Math.sin(t * 0.37) * 32 + Math.cos(t * 0.21) * 14;
   const idleY = height * 0.48 + Math.cos(t * 0.31) * 22 + Math.sin(t * 0.19) * 10;
   const gx = hasPointer ? targetX : idleX;
   const gy = hasPointer ? targetY : idleY;
 
-  // Smooth spring-damped momentum (gives antigravity floating weightlessness)
-  velX = (velX + (gx - ringX) * 0.011) * 0.85;
-  velY = (velY + (gy - ringY) * 0.011) * 0.85;
+  velX = (velX + (gx - ringX) * 0.018) * 0.84;
+  velY = (velY + (gy - ringY) * 0.018) * 0.84;
   ringX += velX;
   ringY += velY;
 
   ctx.clearRect(0, 0, width, height);
 
-  // Asymmetric organic breath cycle (deep slow inhale -> gentle linger -> calm exhale, ~5.8s cycle)
+  // Seamless paper-integrated watercolor BigFatFish tucked cleanly in bottom-left corner
+  // Raised slightly above bottom border so her entire "O" mouth has breathing room & zero hard clipping
+  const fishVisible = props.showFish && props.variant === "hero" && width >= 680;
+  const fishW = Math.min(254, Math.max(182, width * 0.175));
+  const fishH = fishW * (162 / 244);
+  const fishX = Math.max(22, width * 0.028);
+  const fishY = height - fishH - 22;
+  // Exact center of her "O" mouth in the 244x162 sprite (nx ≈ 0.45, ny ≈ 0.935)
+  const mouthX = fishX + fishW * 0.45;
+  const mouthY = fishY + fishH * 0.935;
+
+  // Exact checkpoint Antigravity breathing parameters
   const rawSin = Math.sin(t * 1.08);
-  const breath = rawSin + 0.22 * Math.sin(t * 2.16 - 0.5); // organic non-sinusoidal breath shape
+  const breath = rawSin + 0.22 * Math.sin(t * 2.16 - 0.5);
   const breathR = breath * 42;
   const breathSwell = 0.80 + 0.26 * (0.5 + 0.5 * breath);
 
-  // Continuous outward-traveling radial breath wave (sweeps from inner edge -> outer halo every ~3.8s)
-  const pulsePhase = (t * 0.28) % 1; // 0..1 repeating radial pulse
+  const pulsePhase = (t * 0.28) % 1;
   const maxRing = props.variant === "dark"
     ? Math.min(width * 0.25, height * 0.56, 230)
     : Math.min(width * 0.24, height * 0.35, 270);
   const pulseRadius = maxRing * (0.45 + pulsePhase * 1.15);
-  const pulseStrength = Math.sin(pulsePhase * Math.PI); // fades smoothly in at start and out at outer edge
+  const pulseStrength = Math.sin(pulsePhase * Math.PI);
 
   const baseR = maxRing + breathR;
   const bandWidth = (props.variant === "dark" ? 96 : 92) * (0.90 + 0.14 * breath);
 
+  // 1. Draw paper-integrated watercolor BigFatFish FIRST directly onto #FFFFFF background!
+  //    Both sprites have pure #FFFFFF outer pixels, so linear alpha crossfade keeps edges 100% #FFFFFF (ZERO cutout!)
+  if (fishVisible && closedReady && imgClosed) {
+    const gentleBob = Math.sin(t * 0.9) * 1.6 - fishOpenAmount * 3.0;
+    const sc = 1 + fishOpenAmount * 0.018;
+    const dw = fishW * sc;
+    const dh = fishH * sc;
+    const dxDraw = fishX - (dw - fishW) * 0.5;
+    const dyDraw = fishY + gentleBob - (dh - fishH) * 0.5;
+
+    ctx.save();
+    ctx.globalAlpha = 1;
+    ctx.drawImage(imgClosed, dxDraw, dyDraw, dw, dh);
+    if (openReady && imgOpen && fishOpenAmount > 0.01) {
+      ctx.globalAlpha = Math.min(1, fishOpenAmount);
+      ctx.drawImage(imgOpen, dxDraw, dyDraw, dw, dh);
+    }
+
+    // Subtle luminous micro-pull inside her open "O" mouth ONLY while actively feeding
+    if (fishOpenAmount > 0.16) {
+      const mGlowR = fishW * 0.095 * fishOpenAmount;
+      const mGlow = ctx.createRadialGradient(mouthX, mouthY + gentleBob, 0, mouthX, mouthY + gentleBob, mGlowR);
+      mGlow.addColorStop(0, `rgba(92, 118, 248, ${(0.18 * fishOpenAmount).toFixed(3)})`);
+      mGlow.addColorStop(0.55, `rgba(176, 98, 238, ${(0.07 * fishOpenAmount).toFixed(3)})`);
+      mGlow.addColorStop(1, "rgba(255, 255, 255, 0)");
+      ctx.fillStyle = mGlow;
+      ctx.beginPath();
+      ctx.arc(mouthX, mouthY + gentleBob, mGlowR, 0, Math.PI * 2);
+      ctx.fill();
+    }
+    ctx.restore();
+  }
+
+  // 2. Unified Antigravity stationary-grid particle field:
+  //    ZERO fake spawning particles near her! ONLY grid particles lit by the user's cursor halo
+  //    that reach her mouth zone get latched, smoothly curve in, and get eaten by her!
+  let activeFeedingScore = 0;
+  let capturedCount = 0;
+  const captureRadius = Math.max(280, fishW * 1.28);
+  const pointerNearFish = hasPointer && Math.hypot(targetX - mouthX, targetY - mouthY) < 560;
+
   for (let i = 0; i < dots.length; i++) {
     const d = dots[i];
 
-    // Smooth organic 2D flow drift on each anchor (kelp/zero-gravity float scaled by depth)
+    // Quietly regrow swallowed dots back at their original home spot (invisible until regrown)
+    if (d.swallowFade < 1) {
+      d.swallowFade = Math.min(1, d.swallowFade + dt * 0.52);
+    }
+
     const nFlow = noise2D(d.hx * 0.0045 + t * 0.22, d.hy * 0.0045 - t * 0.18);
     const flowAng = nFlow * Math.PI * 2;
-    const floatAmp = (2.2 + d.depth * 3.4);
+    const floatAmp = 2.2 + d.depth * 3.4;
     const bx = d.hx + Math.cos(flowAng + d.phase * 0.3) * floatAmp;
     const by = d.hy + Math.sin(flowAng + d.phase * 0.3) * floatAmp;
 
@@ -217,29 +313,105 @@ function draw(now: number) {
     const dist = Math.hypot(dx, dy) || 1;
     const angle = Math.atan2(dy, dx);
 
-    // Organic 2D-noise modulated contour (living fluid halo, never a mechanical compass circle)
     const nContour = noise2D(Math.cos(angle) * 1.2 + t * 0.32, Math.sin(angle) * 1.2 - t * 0.26) - 0.5;
-    const organicR =
-      baseR +
-      nContour * 92 +
-      Math.sin(angle * 2 + t * 0.72) * 18;
+    const organicR = baseR + nContour * 92 + Math.sin(angle * 2 + t * 0.72) * 18;
 
     const deltaR = dist - organicR;
     const primaryBand = Math.exp(-(deltaR * deltaR) / (2 * bandWidth * bandWidth));
-
-    // Secondary soft traveling breath ripple passing radially across the ring
     const dPulse = dist - pulseRadius;
     const travelWave = Math.exp(-(dPulse * dPulse) / (2 * 64 * 64)) * pulseStrength * 0.42;
 
-    const band = Math.min(1, (primaryBand * breathSwell + travelWave * primaryBand * 1.45));
-
-    // Volumetric radial breathing displacement (stronger on foreground depth particles!)
+    const band = Math.min(1, primaryBand * breathSwell + travelWave * primaryBand * 1.45);
     const radialPush = (primaryBand * (12 + breath * 8) + travelWave * 11) * (0.55 + d.depth * 0.65);
-    const x = bx + (dx / dist) * radialPush;
-    const y = by + (dy / dist) * radialPush;
 
-    // Gentle organic orientation tilt influenced by flow noise & cursor velocity wake
-    const tilt = angle + d.angleOffset + (nFlow - 0.5) * 0.24;
+    const baseX = bx + (dx / dist) * radialPush;
+    const baseY = by + (dy / dist) * radialPush;
+
+    const hueNorm = (angle + Math.PI * 0.85) / (Math.PI * 2) + t * 0.022 + nContour * 0.06;
+    const ringCol = sampleRingColor(hueNorm);
+
+    let isBeingSucked = false;
+    let suckFactor = 0;
+
+    if (fishVisible) {
+      const curX = baseX + d.suckX;
+      const curY = baseY + d.suckY;
+      const mdx = mouthX - curX;
+      const mdy = mouthY - curY;
+      const mDist = Math.hypot(mdx, mdy) || 1;
+
+      // Latch ONLY dots illuminated by the user's cursor ring that enter her mouth capture zone
+      const cursorLit = hasPointer && band > 0.13;
+      if (!d.captured && cursorLit && mDist < captureRadius && d.swallowFade > 0.85) {
+        d.captured = true;
+        d.suckColor = ringCol;
+      }
+
+      // Release latched particles cleanly if the user moves their cursor far away
+      if (d.captured && !pointerNearFish && mDist > 120) {
+        d.captured = false;
+      }
+
+      if (d.captured) {
+        isBeingSucked = true;
+        capturedCount++;
+        suckFactor = Math.pow(Math.max(0, 1 - mDist / captureRadius), 1.15);
+        activeFeedingScore += 0.25 + suckFactor;
+
+        // Smooth curved gravitational pull straight into her open "O" mouth
+        const pullAccel = (260 + 680 * suckFactor) * (0.75 + d.depth * 0.45);
+        const dirX = mdx / mDist;
+        const dirY = mdy / mDist;
+        // Graceful swirl that straightens right as it dives into her mouth
+        const swirl = 0.34 * (1 - suckFactor);
+        d.suckVx += (dirX - dirY * swirl) * pullAccel * dt;
+        d.suckVy += (dirY + dirX * swirl) * pullAccel * dt;
+        d.suckVx *= 0.90;
+        d.suckVy *= 0.90;
+        d.suckX += d.suckVx * dt;
+        d.suckY += d.suckVy * dt;
+
+        // Swallowed right inside her open "O" mouth!
+        if (mDist < 13) {
+          d.captured = false;
+          d.suckX = 0;
+          d.suckY = 0;
+          d.suckVx = 0;
+          d.suckVy = 0;
+          d.swallowFade = 0;
+          continue;
+        }
+      } else if (Math.abs(d.suckX) > 0.1 || Math.abs(d.suckY) > 0.1) {
+        // Elastic spring back cleanly to home grid spot when released
+        d.suckVx = (d.suckVx - d.suckX * 10 * dt) * 0.86;
+        d.suckVy = (d.suckVy - d.suckY * 10 * dt) * 0.86;
+        d.suckX += d.suckVx * dt;
+        d.suckY += d.suckVy * dt;
+      } else {
+        d.suckX = 0;
+        d.suckY = 0;
+        d.suckVx = 0;
+        d.suckVy = 0;
+      }
+    }
+
+    const x = baseX + d.suckX;
+    const y = baseY + d.suckY;
+
+    // Keep un-sucked ambient dots off her hair/eyes so her watercolor face stays spotless on the white page
+    if (fishVisible && !isBeingSucked) {
+      const headCx = fishX + fishW * 0.45;
+      const headCy = fishY + fishH * 0.56;
+      if (Math.hypot((x - headCx) / (fishW * 0.44), (y - headCy) / (fishH * 0.54)) < 0.96) {
+        continue;
+      }
+    }
+
+    let tilt = angle + d.angleOffset + (nFlow - 0.5) * 0.24;
+    if (isBeingSucked) {
+      const speed = Math.hypot(d.suckVx, d.suckVy);
+      tilt = speed > 10 ? Math.atan2(d.suckVy, d.suckVx) : Math.atan2(mouthY - y, mouthX - x);
+    }
 
     if (props.variant === "dark") {
       if (band < 0.06) {
@@ -266,24 +438,23 @@ function draw(now: number) {
       continue;
     }
 
-    // Light Hero: whisper-faint ambient micro-dots outside/inside; plump volumetric capsules on the breathing ring
-    if (band < 0.055) {
-      ctx.fillStyle = `rgba(155, 165, 185, ${(0.10 + d.depth * 0.09).toFixed(3)})`;
+    if (band < 0.055 && !isBeingSucked) {
+      ctx.fillStyle = `rgba(155, 165, 185, ${((0.10 + d.depth * 0.09) * d.swallowFade).toFixed(3)})`;
       ctx.beginPath();
       ctx.arc(x, y, 0.65 + d.depth * 0.35, 0, Math.PI * 2);
       ctx.fill();
       continue;
     }
 
-    // Clean luminous spectrum slowly rotating around the halo (zero muddy midtones!)
-    const hueNorm = (angle + Math.PI * 0.85) / (Math.PI * 2) + t * 0.022 + (nContour * 0.06);
-    const [rCol, gCol, bCol] = sampleRingColor(hueNorm);
+    const [rCol, gCol, bCol] = isBeingSucked ? d.suckColor : ringCol;
 
-    // Depth-layered plump rounded droplets/capsules (foreground lush & crisp, background delicate)
     const depthScale = 0.55 + d.depth * 0.60;
-    const len = (0.2 + band * 2.25) * d.lenVar * depthScale;
-    const lw = (1.55 + band * 1.95) * d.sizeVar * depthScale;
-    const alpha = Math.min(0.94, (0.12 + band * 0.82) * (0.58 + d.depth * 0.46));
+    const effBand = isBeingSucked ? Math.max(band, 0.58 + suckFactor * 0.36) : band;
+    // Slightly elongate into silky infall dashes & shrink cleanly right inside her open "O" mouth
+    const mouthShrink = isBeingSucked ? Math.max(0.32, Math.min(1, Math.hypot(mouthX - x, mouthY - y) / 42)) : 1;
+    const len = (0.2 + effBand * 2.25 + suckFactor * 5.8) * d.lenVar * depthScale * mouthShrink;
+    const lw = (1.55 + effBand * 1.95) * d.sizeVar * depthScale * mouthShrink;
+    const alpha = Math.min(0.95, (0.12 + effBand * 0.82) * (0.58 + d.depth * 0.46) * d.swallowFade * mouthShrink);
 
     const hx = Math.cos(tilt) * len * 0.5;
     const hy = Math.sin(tilt) * len * 0.5;
@@ -296,9 +467,17 @@ function draw(now: number) {
     ctx.lineTo(x + hx, y + hy);
     ctx.stroke();
   }
+
+  // Smoothly open BigFatFish's "O" mouth ONLY when user's cursor brings lit particles near her!
+  const directHoverBoost = hasPointer && Math.hypot(targetX - mouthX, targetY - mouthY) < 200 ? 0.65 : 0;
+  const targetOpen = fishVisible
+    ? Math.min(1, (capturedCount > 0 ? 0.45 + activeFeedingScore * 0.14 : 0) + directHoverBoost)
+    : 0;
+  fishOpenAmount += (targetOpen - fishOpenAmount) * 0.14;
 }
 
 onMounted(() => {
+  loadFishSprites();
   resize();
   window.addEventListener("resize", resize);
   window.addEventListener("pointermove", onPointerMove, { passive: true });
