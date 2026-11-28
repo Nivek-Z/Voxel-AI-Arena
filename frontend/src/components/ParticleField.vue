@@ -44,12 +44,31 @@ let height = 0;
 let dpr = 1;
 let dots: GridDot[] = [];
 
-// Pure-white-ground watercolor sprites composited with `multiply` (0 cutout edges!)
+// Pure-white-ground watercolor sprites (0 cutout edges on #FFFFFF!)
 let imgClosed: HTMLImageElement | null = null;
 let imgOpen: HTMLImageElement | null = null;
 let closedReady = false;
 let openReady = false;
 let fishOpenAmount = 0;
+
+// Easter-egg state: hidden by default (suction still active!), 5 clicks in suction zone toggles reveal
+let fishRevealed = false;
+let fishReveal = 0; // 0 = completely hidden, 1 = fully revealed
+let suctionClickCount = 0;
+let lastSuctionClickMs = 0;
+
+// Gradual growth as BigFatFish eats cursor-guided particles (slowly swells to burst the whole hero!)
+let growthProgress = 0; // 0 -> ~1.12 over ~60s of continuous feeding
+let fishScale = 1;
+let gulpPulse = 0;
+
+// Cached live geometry for click hit-testing in the suction zone
+let lastMouthX = 150;
+let lastMouthY = 760;
+let lastFishW = 240;
+let lastFishH = 160;
+let lastFishX = 36;
+let lastFishY = 620;
 
 // Smooth zero-gravity spring physics for the Antigravity breathing halo
 let targetX = 0;
@@ -203,6 +222,47 @@ function onPointerLeave() {
   hasPointer = false;
 }
 
+function onPointerDown(e: PointerEvent) {
+  if (!props.showFish || props.variant !== "hero" || width < 680) return;
+  if (e.button !== 0) return;
+  const targetEl = e.target as HTMLElement | null;
+  if (targetEl?.closest("a, button, input, textarea, select")) return;
+
+  const canvas = canvasRef.value;
+  if (!canvas) return;
+  const rect = canvas.getBoundingClientRect();
+  const cx = e.clientX - rect.left;
+  const cy = e.clientY - rect.top;
+  if (cx < 0 || cx > width || cy < 0 || cy > height) return;
+
+  // Hit-test the live suction zone around her mouth (plus her visible face & original bottom-left spot when revealed)
+  const mouthHitRadius = Math.max(115, Math.min(280, lastFishW * 0.46));
+  const inMouthZone = Math.hypot(cx - lastMouthX, cy - lastMouthY) <= mouthHitRadius;
+  const origBaseW = Math.min(254, Math.max(182, width * 0.175));
+  const origMouthX = Math.max(22, width * 0.028) + origBaseW * 0.45;
+  const origMouthY = height - 22 - origBaseW * (162 / 244) * 0.065;
+  const inOriginSpot = Math.hypot(cx - origMouthX, cy - origMouthY) <= 115;
+  const headCx = lastFishX + lastFishW * 0.45;
+  const headCy = lastFishY + lastFishH * 0.68;
+  const inVisibleFace =
+    fishRevealed &&
+    Math.hypot((cx - headCx) / (lastFishW * 0.46), (cy - headCy) / (lastFishH * 0.48)) <= 1.0;
+
+  if (!inMouthZone && !inOriginSpot && !inVisibleFace) return;
+
+  const now = performance.now();
+  if (now - lastSuctionClickMs > 4500) {
+    suctionClickCount = 0;
+  }
+  suctionClickCount += 1;
+  lastSuctionClickMs = now;
+
+  if (suctionClickCount >= 5) {
+    fishRevealed = !fishRevealed;
+    suctionClickCount = 0;
+  }
+}
+
 let lastTime = 0;
 
 function draw(now: number) {
@@ -226,16 +286,39 @@ function draw(now: number) {
 
   ctx.clearRect(0, 0, width, height);
 
-  // Seamless paper-integrated watercolor BigFatFish tucked cleanly in bottom-left corner
-  // Raised slightly above bottom border so her entire "O" mouth has breathing room & zero hard clipping
-  const fishVisible = props.showFish && props.variant === "hero" && width >= 680;
-  const fishW = Math.min(254, Math.max(182, width * 0.175));
-  const fishH = fishW * (162 / 244);
-  const fishX = Math.max(22, width * 0.028);
-  const fishY = height - fishH - 22;
+  // Easter-egg BigFatFish: suction is ALWAYS active in bottom-left; visual face is hidden by default
+  // and gently fades in/out on 5 clicks in the suction zone. Eating particles gradually grows her!
+  const fishActive = props.showFish && props.variant === "hero" && width >= 680;
+  const baseFishW = Math.min(254, Math.max(182, width * 0.175));
+  const baseFishH = baseFishW * (162 / 244);
+  const baseFishX = Math.max(22, width * 0.028);
+
+  const revealTarget = fishRevealed ? 1 : 0;
+  fishReveal += (revealTarget - fishReveal) * (1 - Math.exp(-dt * 2.1));
+  if (Math.abs(revealTarget - fishReveal) < 0.002) fishReveal = revealTarget;
+
+  // Dynamic maxScale ensures she slowly swells to fill & burst the entire Hero viewport on any screen
+  const maxScale = Math.max(6.2, (width * 1.42) / baseFishW, (height * 1.42) / baseFishH);
+  const targetScale = 1 + (maxScale - 1) * Math.min(1.12, growthProgress);
+  fishScale += (targetScale - fishScale) * Math.min(1, dt * 3.2);
+  gulpPulse *= Math.exp(-dt * 6.5);
+
+  const growT = Math.min(1, (fishScale - 1) / Math.max(0.5, maxScale - 1));
+  const fishW = baseFishW * fishScale;
+  const fishH = baseFishH * fishScale;
+  const centerX = (width - fishW) * 0.5;
+  const fishX = baseFishX + (centerX - baseFishX) * Math.pow(growT, 0.72);
+  const fishY = height - fishH - 22 * (1 - growT * 0.5);
   // Exact center of her "O" mouth in the 244x162 sprite (nx ≈ 0.45, ny ≈ 0.935)
   const mouthX = fishX + fishW * 0.45;
-  const mouthY = fishY + fishH * 0.935;
+  const mouthY = Math.min(height - 26, fishY + fishH * 0.935);
+
+  lastMouthX = mouthX;
+  lastMouthY = mouthY;
+  lastFishW = fishW;
+  lastFishH = fishH;
+  lastFishX = fishX;
+  lastFishY = fishY;
 
   // Exact checkpoint Antigravity breathing parameters
   const rawSin = Math.sin(t * 1.08);
@@ -253,34 +336,54 @@ function draw(now: number) {
   const baseR = maxRing + breathR;
   const bandWidth = (props.variant === "dark" ? 96 : 92) * (0.90 + 0.14 * breath);
 
-  // 1. Draw paper-integrated watercolor BigFatFish FIRST directly onto #FFFFFF background!
-  //    Both sprites have pure #FFFFFF outer pixels, so linear alpha crossfade keeps edges 100% #FFFFFF (ZERO cutout!)
-  if (fishVisible && closedReady && imgClosed) {
-    const gentleBob = Math.sin(t * 0.9) * 1.6 - fishOpenAmount * 3.0;
-    const sc = 1 + fishOpenAmount * 0.018;
+  // 1. Draw paper-integrated watercolor BigFatFish ONLY when revealed (fishReveal > 0.004)
+  if (fishActive && fishReveal > 0.004 && closedReady && imgClosed) {
+    const gentleBob = Math.sin(t * 0.9) * (1.6 + growT * 2.5) - fishOpenAmount * (3.0 + growT * 4.0);
+    const revealRise = (1 - fishReveal) * 16;
+    const revealScale = 0.94 + 0.06 * fishReveal;
+    const sc = revealScale * (1 + fishOpenAmount * 0.018 + gulpPulse * 0.016);
     const dw = fishW * sc;
     const dh = fishH * sc;
     const dxDraw = fishX - (dw - fishW) * 0.5;
-    const dyDraw = fishY + gentleBob - (dh - fishH) * 0.5;
+    const dyDraw = fishY + gentleBob + revealRise - (dh - fishH) * 0.5;
 
     ctx.save();
-    ctx.globalAlpha = 1;
-    ctx.drawImage(imgClosed, dxDraw, dyDraw, dw, dh);
     if (openReady && imgOpen && fishOpenAmount > 0.01) {
-      ctx.globalAlpha = Math.min(1, fishOpenAmount);
-      ctx.drawImage(imgOpen, dxDraw, dyDraw, dw, dh);
+      if (fishReveal >= 0.98) {
+        // Full opacity: exact linear interpolation keeps outer #FFFFFF pixels 100% pure white
+        ctx.globalAlpha = 1;
+        ctx.drawImage(imgClosed, dxDraw, dyDraw, dw, dh);
+        ctx.globalAlpha = Math.min(1, fishOpenAmount);
+        ctx.drawImage(imgOpen, dxDraw, dyDraw, dw, dh);
+      } else {
+        // Partial reveal fade-in/out: crossfade cleanly without exceeding fishReveal
+        ctx.globalAlpha = fishReveal * (1 - fishOpenAmount);
+        ctx.drawImage(imgClosed, dxDraw, dyDraw, dw, dh);
+        ctx.globalAlpha = fishReveal * fishOpenAmount;
+        ctx.drawImage(imgOpen, dxDraw, dyDraw, dw, dh);
+      }
+    } else {
+      ctx.globalAlpha = fishReveal;
+      ctx.drawImage(imgClosed, dxDraw, dyDraw, dw, dh);
     }
 
-    // Subtle luminous micro-pull inside her open "O" mouth ONLY while actively feeding
+    // Subtle luminous micro-pull inside her open "O" mouth ONLY while actively feeding & revealed
     if (fishOpenAmount > 0.16) {
-      const mGlowR = fishW * 0.095 * fishOpenAmount;
-      const mGlow = ctx.createRadialGradient(mouthX, mouthY + gentleBob, 0, mouthX, mouthY + gentleBob, mGlowR);
-      mGlow.addColorStop(0, `rgba(92, 118, 248, ${(0.18 * fishOpenAmount).toFixed(3)})`);
-      mGlow.addColorStop(0.55, `rgba(176, 98, 238, ${(0.07 * fishOpenAmount).toFixed(3)})`);
+      const mGlowR = Math.min(140, fishW * 0.095) * fishOpenAmount;
+      const mGlow = ctx.createRadialGradient(
+        mouthX,
+        mouthY + gentleBob + revealRise,
+        0,
+        mouthX,
+        mouthY + gentleBob + revealRise,
+        mGlowR
+      );
+      mGlow.addColorStop(0, `rgba(92, 118, 248, ${(0.18 * fishOpenAmount * fishReveal).toFixed(3)})`);
+      mGlow.addColorStop(0.55, `rgba(176, 98, 238, ${(0.07 * fishOpenAmount * fishReveal).toFixed(3)})`);
       mGlow.addColorStop(1, "rgba(255, 255, 255, 0)");
       ctx.fillStyle = mGlow;
       ctx.beginPath();
-      ctx.arc(mouthX, mouthY + gentleBob, mGlowR, 0, Math.PI * 2);
+      ctx.arc(mouthX, mouthY + gentleBob + revealRise, mGlowR, 0, Math.PI * 2);
       ctx.fill();
     }
     ctx.restore();
@@ -288,11 +391,17 @@ function draw(now: number) {
 
   // 2. Unified Antigravity stationary-grid particle field:
   //    ZERO fake spawning particles near her! ONLY grid particles lit by the user's cursor halo
-  //    that reach her mouth zone get latched, smoothly curve in, and get eaten by her!
+  //    that reach the suction zone get latched, smoothly curve in, and get eaten!
   let activeFeedingScore = 0;
   let capturedCount = 0;
-  const captureRadius = Math.max(280, fishW * 1.28);
-  const pointerNearFish = hasPointer && Math.hypot(targetX - mouthX, targetY - mouthY) < 560;
+  const baseCaptureRadius = Math.max(280, baseFishW * 1.28);
+  const captureRadius = Math.min(
+    Math.max(width, height) * 0.68,
+    baseCaptureRadius * (1 + (fishScale - 1) * 0.28)
+  );
+  const swallowRadius = Math.min(46, 13 + (fishScale - 1) * 5.2);
+  const pointerNearFish =
+    hasPointer && Math.hypot(targetX - mouthX, targetY - mouthY) < Math.max(560, captureRadius * 1.75);
 
   for (let i = 0; i < dots.length; i++) {
     const d = dots[i];
@@ -333,7 +442,7 @@ function draw(now: number) {
     let isBeingSucked = false;
     let suckFactor = 0;
 
-    if (fishVisible) {
+    if (fishActive) {
       const curX = baseX + d.suckX;
       const curY = baseY + d.suckY;
       const mdx = mouthX - curX;
@@ -372,13 +481,22 @@ function draw(now: number) {
         d.suckY += d.suckVy * dt;
 
         // Swallowed right inside her open "O" mouth!
-        if (mDist < 13) {
+        if (mDist < swallowRadius) {
           d.captured = false;
           d.suckX = 0;
           d.suckY = 0;
           d.suckVx = 0;
           d.suckVy = 0;
           d.swallowFade = 0;
+          // Gradually grow BigFatFish as she eats (~60-75s of continuous feeding to slowly burst the whole page!)
+          // Scale-normalized increment prevents runaway exponential explosion as captureRadius grows.
+          if (fishRevealed || fishReveal > 0.25) {
+            growthProgress = Math.min(1.12, growthProgress + 1 / (2800 + fishScale * 1350));
+            gulpPulse = Math.min(1, gulpPulse + 0.10);
+          } else {
+            // Subtle tiny nibble growth while hidden, capped so hidden suction stays tidy
+            growthProgress = Math.min(0.03, growthProgress + 1 / 5000);
+          }
           continue;
         }
       } else if (Math.abs(d.suckX) > 0.1 || Math.abs(d.suckY) > 0.1) {
@@ -398,8 +516,9 @@ function draw(now: number) {
     const x = baseX + d.suckX;
     const y = baseY + d.suckY;
 
-    // Keep un-sucked ambient dots off her hair/eyes so her watercolor face stays spotless on the white page
-    if (fishVisible && !isBeingSucked) {
+    // Keep faint unlit ambient dust off her face ONLY when revealed & still compact
+    // (Never hide cursor-lit ring particles or captured particles, and never create a ghost silhouette when hidden!)
+    if (fishActive && fishReveal > 0.2 && fishScale < 2.2 && !isBeingSucked && band < 0.08) {
       const headCx = fishX + fishW * 0.45;
       const headCy = fishY + fishH * 0.56;
       if (Math.hypot((x - headCx) / (fishW * 0.44), (y - headCy) / (fishH * 0.54)) < 0.96) {
@@ -469,8 +588,9 @@ function draw(now: number) {
   }
 
   // Smoothly open BigFatFish's "O" mouth ONLY when user's cursor brings lit particles near her!
-  const directHoverBoost = hasPointer && Math.hypot(targetX - mouthX, targetY - mouthY) < 200 ? 0.65 : 0;
-  const targetOpen = fishVisible
+  const directHoverBoost =
+    hasPointer && Math.hypot(targetX - mouthX, targetY - mouthY) < Math.max(200, fishW * 0.55) ? 0.65 : 0;
+  const targetOpen = fishActive
     ? Math.min(1, (capturedCount > 0 ? 0.45 + activeFeedingScore * 0.14 : 0) + directHoverBoost)
     : 0;
   fishOpenAmount += (targetOpen - fishOpenAmount) * 0.14;
@@ -481,6 +601,7 @@ onMounted(() => {
   resize();
   window.addEventListener("resize", resize);
   window.addEventListener("pointermove", onPointerMove, { passive: true });
+  window.addEventListener("pointerdown", onPointerDown, { passive: true });
   document.addEventListener("mouseleave", onPointerLeave);
   rafId = requestAnimationFrame(draw);
 });
@@ -489,6 +610,7 @@ onBeforeUnmount(() => {
   cancelAnimationFrame(rafId);
   window.removeEventListener("resize", resize);
   window.removeEventListener("pointermove", onPointerMove);
+  window.removeEventListener("pointerdown", onPointerDown);
   document.removeEventListener("mouseleave", onPointerLeave);
 });
 </script>
