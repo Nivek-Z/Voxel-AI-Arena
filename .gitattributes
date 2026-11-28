@@ -1,0 +1,2 @@
+# Exclude vendored third-party physics engines (Jolt Physics, nlohmann/json) and bundled arena assets from GitHub language stats
+backend/builtin_assets/** linguist-vendored
