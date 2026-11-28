@@ -1,7 +1,7 @@
 <template>
   <div class="page-shell">
     <section class="section">
-      <div class="section-head" style="margin-bottom: 32px;">
+      <div class="section-head" style="margin-bottom: 36px;">
         <h1>对局回放</h1>
         <div class="segmented">
           <button :class="{ active: trackFilter === '' }" @click="setFilter('')">全部</button>
@@ -20,20 +20,12 @@
           class="match-row"
           @click="router.push(`/matches/${m.id}`)"
         >
-          <div class="match-left">
-            <div class="match-headline">{{ cleanName(m.summary) || m.arena_name }}</div>
-            <div class="match-sub">
-              <span>{{ m.arena_name }}</span>
-              <span v-if="!trackFilter">· {{ trackLabel(m.track) }}</span>
+          <div class="match-main">
+            <span class="color-dot" :style="{ background: winnerColor(m) }"></span>
+            <div class="match-copy">
+              <div class="match-title">{{ matchHeadline(m) }}</div>
+              <div class="match-sub">{{ matchSubtitle(m) }}</div>
             </div>
-          </div>
-
-          <div class="match-players">
-            <span v-for="(p, idx) in (m.participants || []).slice(0, 4)" :key="p.seat" class="player-item">
-              <span v-if="idx > 0" class="vs-sep">·</span>
-              <span class="color-dot" :style="{ background: p.color }"></span>
-              <span :class="{ 'is-winner': p.is_winner }">{{ cleanName(p.display_name) }}</span>
-            </span>
           </div>
 
           <span class="match-cta">观看 →</span>
@@ -53,15 +45,42 @@ const loading = ref(true);
 const matches = ref<any[]>([]);
 const trackFilter = ref("");
 
-function cleanName(name: string) {
-  return String(name || "").replace(/^\[官模\]\s*/, "");
+function cleanText(raw: string) {
+  return String(raw || "").replace(/\[官模\]\s*/g, "").trim();
 }
 
-function trackLabel(t: string) {
-  if (t === "player_ranked") return "玩家评测";
-  if (t === "admin_benchmark") return "官模基准";
-  if (t === "player_vs_official") return "单局切磋";
-  return "";
+function winnerColor(m: any) {
+  const parts = m.participants || [];
+  const win = parts.find((p: any) => p.is_winner);
+  return win?.color || parts[0]?.color || "#3279F9";
+}
+
+function matchHeadline(m: any) {
+  const parts = m.participants || [];
+  const raw = cleanText(m.summary);
+  // Hide raw technical engine summaries (e.g. "melee/zhangchao: reason=timeout ...")
+  if (raw && !/(reason=|scores?=|\/[a-z0-9_-]+:)/i.test(raw)) {
+    return raw;
+  }
+  const winners = parts.filter((p: any) => p.is_winner).map((p: any) => cleanText(p.display_name)).filter(Boolean);
+  if (winners.length === 1) return `${winners[0]} 胜出`;
+  if (winners.length > 1) return `${winners.join(" / ")} 并列胜出`;
+  if (parts.length === 1) {
+    const p = parts[0];
+    return `${cleanText(p.display_name)}${p.score !== undefined ? ` · ${p.score} 分` : ""}`;
+  }
+  return m.arena_name || "对局回放";
+}
+
+function matchSubtitle(m: any) {
+  const parts = (m.participants || []).map((p: any) => cleanText(p.display_name)).filter(Boolean);
+  if (parts.length === 2) {
+    return `${m.arena_name} · ${parts[0]} vs ${parts[1]}`;
+  }
+  if (parts.length > 2) {
+    return `${m.arena_name} · ${parts.length} 人对局`;
+  }
+  return m.arena_name;
 }
 
 async function loadMatches() {
@@ -91,13 +110,13 @@ onMounted(loadMatches);
 }
 
 .match-row {
-  display: grid;
-  grid-template-columns: minmax(220px, 1fr) minmax(0, 1.4fr) auto;
+  display: flex;
   align-items: center;
+  justify-content: space-between;
   gap: 24px;
-  padding: 20px 16px;
+  padding: 20px 18px;
   border-bottom: 1px solid var(--hairline);
-  border-radius: 14px;
+  border-radius: 16px;
   cursor: pointer;
   transition: background-color 150ms ease-out;
 }
@@ -106,21 +125,18 @@ onMounted(loadMatches);
   background: var(--surface);
 }
 
-@media (max-width: 820px) {
-  .match-row {
-    grid-template-columns: 1fr auto;
-    gap: 10px 16px;
-  }
-  .match-players {
-    grid-column: 1 / -1;
-  }
-}
-
-.match-left {
+.match-main {
+  display: flex;
+  align-items: center;
+  gap: 14px;
   min-width: 0;
 }
 
-.match-headline {
+.match-copy {
+  min-width: 0;
+}
+
+.match-title {
   font-size: 15.5px;
   font-weight: 500;
   color: var(--text);
@@ -131,38 +147,11 @@ onMounted(loadMatches);
 
 .match-sub {
   margin-top: 4px;
-  display: flex;
-  align-items: center;
-  gap: 6px;
   font-size: 13px;
   color: var(--text-muted);
-}
-
-.match-players {
-  display: flex;
-  align-items: center;
-  flex-wrap: wrap;
-  gap: 6px 8px;
-  font-size: 13.5px;
-  color: var(--text-secondary);
-}
-
-.player-item {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
   white-space: nowrap;
-}
-
-.player-item .is-winner {
-  color: var(--text);
-  font-weight: 500;
-}
-
-.vs-sep {
-  color: var(--text-muted);
-  opacity: 0.5;
-  margin-right: 2px;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
 .match-cta {
@@ -170,6 +159,7 @@ onMounted(loadMatches);
   font-weight: 500;
   color: var(--text-muted);
   white-space: nowrap;
+  flex-shrink: 0;
   transition: color 150ms ease-out, transform 150ms ease-out;
 }
 

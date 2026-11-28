@@ -315,20 +315,12 @@
             class="match-row"
             @click="router.push(`/matches/${m.id}`)"
           >
-            <div class="match-left">
-              <div class="match-headline">{{ cleanParticipantName(m.summary) || arena.name }}</div>
-              <div class="match-sub">
-                <span>{{ modeLabelFor(m.mode_key) }}</span>
-                <span v-if="!matchFilter.track">· {{ trackShortLabel(m.track) }}</span>
+            <div class="match-main">
+              <span class="color-dot" :style="{ background: matchWinnerColor(m) }"></span>
+              <div class="match-left">
+                <div class="match-headline">{{ arenaMatchHeadline(m) }}</div>
+                <div class="match-sub">{{ arenaMatchSubtitle(m) }}</div>
               </div>
-            </div>
-
-            <div class="match-players">
-              <span v-for="(p, idx) in (m.participants || []).slice(0, 4)" :key="p.seat" class="player-item">
-                <span v-if="idx > 0" class="vs-sep">·</span>
-                <span class="color-dot" :style="{ background: p.color }"></span>
-                <span :class="{ 'is-winner': p.is_winner }">{{ cleanParticipantName(p.display_name) }}</span>
-              </span>
             </div>
 
             <span class="match-cta">观看 →</span>
@@ -516,14 +508,37 @@ const hasActiveMatchFilters = computed(
 );
 
 function cleanParticipantName(name: string) {
-  return String(name || "").replace(/^\[官模\]\s*/, "");
+  return String(name || "").replace(/\[官模\]\s*/g, "").trim();
 }
 
-function trackShortLabel(t: string) {
-  if (t === "player_ranked") return "玩家评测";
-  if (t === "admin_benchmark") return "官模基准";
-  if (t === "player_vs_official") return "单局切磋";
-  return "";
+function matchWinnerColor(m: any) {
+  const parts = m.participants || [];
+  const win = parts.find((p: any) => p.is_winner);
+  return win?.color || parts[0]?.color || "#3279F9";
+}
+
+function arenaMatchHeadline(m: any) {
+  const parts = m.participants || [];
+  const raw = cleanParticipantName(m.summary);
+  if (raw && !/(reason=|scores?=|\/[a-z0-9_-]+:)/i.test(raw)) {
+    return raw;
+  }
+  const winners = parts.filter((p: any) => p.is_winner).map((p: any) => cleanParticipantName(p.display_name)).filter(Boolean);
+  if (winners.length === 1) return `${winners[0]} 胜出`;
+  if (winners.length > 1) return `${winners.join(" / ")} 并列胜出`;
+  if (parts.length === 1) {
+    const p = parts[0];
+    return `${cleanParticipantName(p.display_name)}${p.score !== undefined ? ` · ${p.score} 分` : ""}`;
+  }
+  return arena.value?.name || "对局回放";
+}
+
+function arenaMatchSubtitle(m: any) {
+  const mode = modeLabelFor(m.mode_key);
+  const parts = (m.participants || []).map((p: any) => cleanParticipantName(p.display_name)).filter(Boolean);
+  if (parts.length === 2) return `${mode} · ${parts[0]} vs ${parts[1]}`;
+  if (parts.length > 2) return `${mode} · ${parts.length} 人对局`;
+  return mode;
 }
 
 function modeLabelFor(mkey: string) {
@@ -1002,19 +1017,26 @@ onBeforeUnmount(stopEvalPolling);
 }
 
 .match-row {
-  display: grid;
-  grid-template-columns: minmax(200px, 1fr) minmax(0, 1.4fr) auto;
+  display: flex;
   align-items: center;
+  justify-content: space-between;
   gap: 24px;
   padding: 18px 16px;
   border-bottom: 1px solid var(--hairline);
-  border-radius: 14px;
+  border-radius: 16px;
   cursor: pointer;
   transition: background-color 150ms ease-out;
 }
 
 .match-row:hover {
   background: var(--surface);
+}
+
+.match-main {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  min-width: 0;
 }
 
 .match-left {
