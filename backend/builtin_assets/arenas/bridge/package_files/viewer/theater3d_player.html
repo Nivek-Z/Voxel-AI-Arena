@@ -1,0 +1,366 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>造桥大赛 · 3D 高精小剧场</title>
+<style>
+  * { box-sizing: border-box; }
+  html, body {
+    margin: 0;
+    padding: 0;
+    width: 100%;
+    height: 100%;
+    background: #0d1520;
+    color: #f4f7fb;
+    overflow: hidden;
+    font-family: -apple-system, BlinkMacSystemFont, "PingFang SC", "Noto Sans SC", "Microsoft YaHei", sans-serif;
+    user-select: none;
+  }
+  .shell {
+    position: relative;
+    width: 100%;
+    height: 100%;
+    display: flex;
+    flex-direction: column;
+    background: #0d1520;
+  }
+  .viewport {
+    position: relative;
+    flex: 1;
+    min-height: 0;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    overflow: hidden;
+    background: #0b121c;
+  }
+  #stage {
+    position: relative;
+    width: 100%;
+    height: 100%;
+    max-width: calc((100vh - 50px) * 16 / 9);
+    max-height: calc(100vw * 9 / 16);
+    aspect-ratio: 16 / 9;
+    background: #102033;
+  }
+  #gl, #ov {
+    position: absolute;
+    inset: 0;
+    width: 100% !important;
+    height: 100% !important;
+    display: block;
+  }
+  #ov { pointer-events: none; }
+  .empty-overlay {
+    position: absolute;
+    inset: 0;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 10px;
+    background: rgba(11, 18, 28, 0.92);
+    color: #cbd5e1;
+    font-size: 14px;
+    padding: 24px;
+    text-align: center;
+    z-index: 10;
+  }
+  .empty-overlay.hidden { display: none; }
+  .empty-overlay .title { font-size: 16px; font-weight: 600; color: #f8fafc; }
+  .empty-overlay .detail { max-width: 540px; color: #94a3b8; line-height: 1.6; }
+  .controls {
+    height: 50px;
+    flex-shrink: 0;
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    padding: 0 14px;
+    background: #111824;
+    border-top: 1px solid rgba(255, 255, 255, 0.08);
+    font-size: 12.5px;
+  }
+  button {
+    appearance: none;
+    border: 1px solid rgba(255, 255, 255, 0.14);
+    background: rgba(255, 255, 255, 0.06);
+    color: #e2e8f0;
+    border-radius: 6px;
+    padding: 5px 10px;
+    font-size: 12px;
+    font-weight: 500;
+    cursor: pointer;
+    transition: background 120ms ease, border-color 120ms ease, color 120ms ease;
+    white-space: nowrap;
+  }
+  button:hover { background: rgba(255, 255, 255, 0.12); }
+  button.primary {
+    background: #0F62FE;
+    border-color: #0F62FE;
+    color: #fff;
+  }
+  button.primary:hover { background: #0353E9; }
+  button.active {
+    background: rgba(15, 98, 254, 0.22);
+    border-color: #4589FF;
+    color: #93c5fd;
+  }
+  input[type="range"] {
+    flex: 1;
+    min-width: 80px;
+    accent-color: #0F62FE;
+    cursor: pointer;
+  }
+  .time-readout {
+    font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+    font-variant-numeric: tabular-nums;
+    font-size: 12px;
+    color: #94a3b8;
+    min-width: 112px;
+    text-align: right;
+  }
+  select {
+    background: #1a2333;
+    color: #e2e8f0;
+    border: 1px solid rgba(255, 255, 255, 0.14);
+    border-radius: 6px;
+    padding: 4px 7px;
+    font-size: 12px;
+    cursor: pointer;
+  }
+</style>
+<script>
+  window.__PENDING_REPLAY_MSG__ = null;
+  window.addEventListener("message", function (e) {
+    if (e.data && e.data.type === "VOXEL_ARENA_REPLAY") {
+      window.__PENDING_REPLAY_MSG__ = e.data;
+    }
+  });
+</script>
+<script type="importmap">
+{
+  "imports": {
+    "three": "/runtime/three/build/three.module.js",
+    "three/addons/": "/runtime/three/examples/jsm/"
+  }
+}
+</script>
+</head>
+<body>
+<div class="shell">
+  <div class="viewport">
+    <div id="stage">
+      <canvas id="gl"></canvas>
+      <canvas id="ov" width="1920" height="1080"></canvas>
+    </div>
+    <div id="overlay" class="empty-overlay">
+      <div class="title" id="ovTitle">加载 3D 物理小剧场…</div>
+      <div class="detail" id="ovDetail">正在初始化 Three.js PBR + GTAO 环境光遮蔽 + 泛光渲染管线</div>
+    </div>
+  </div>
+  <div class="controls">
+    <button id="btnPlay" class="primary">暂停</button>
+    <button id="btnReset">重播</button>
+    <input id="scrubber" type="range" min="0" max="1" value="0" step="1">
+    <span id="timeReadout" class="time-readout">0.00s / 0.00s</span>
+    <select id="speedSel" title="播放倍速">
+      <option value="0.5">0.5×</option>
+      <option value="1" selected>1×</option>
+      <option value="1.5">1.5×</option>
+      <option value="2">2×</option>
+    </select>
+    <button id="btnAnalysis" title="按杆件拉/压受力着色">受力模式</button>
+    <button id="btnSlow" class="active" title="断裂/落水/液压处自动慢放">电影慢放</button>
+    <button id="btnBuild" title="开场杆件逐根飞入搭建动画">搭桥开场</button>
+  </div>
+</div>
+
+<script type="module">
+  import "./theater3d.js";
+
+  const overlay = document.getElementById("overlay");
+  const ovTitle = document.getElementById("ovTitle");
+  const ovDetail = document.getElementById("ovDetail");
+  const btnPlay = document.getElementById("btnPlay");
+  const btnReset = document.getElementById("btnReset");
+  const scrubber = document.getElementById("scrubber");
+  const timeReadout = document.getElementById("timeReadout");
+  const speedSel = document.getElementById("speedSel");
+  const btnAnalysis = document.getElementById("btnAnalysis");
+  const btnSlow = document.getElementById("btnSlow");
+  const btnBuild = document.getElementById("btnBuild");
+
+  const FPS = +(new URLSearchParams(location.search).get("fps") || 30);
+  let rawMsg = null;
+  let totalFrames = 0;
+  let totalSec = 0;
+  let curFrame = 0;
+  let playing = false;
+  let speed = 1.0;
+  let analysisMode = false;
+  let slowMode = true;
+  let buildIntro = false;
+  let lastTs = 0;
+  let rafId = 0;
+
+  function showMessage(title, detail) {
+    ovTitle.textContent = title;
+    ovDetail.textContent = detail || "";
+    overlay.classList.remove("hidden");
+  }
+
+  function hideMessage() {
+    overlay.classList.add("hidden");
+  }
+
+  function updateControls(info) {
+    const fi = Math.min(Math.max(0, Math.round(curFrame)), Math.max(0, totalFrames - 1));
+    scrubber.value = String(fi);
+    const tVal = info && typeof info.t === "number" ? info.t : (fi / FPS);
+    timeReadout.textContent = `${tVal.toFixed(2)}s / ${totalSec.toFixed(2)}s`;
+    btnPlay.textContent = playing ? "暂停" : "播放";
+  }
+
+  function renderAt(frameIdx) {
+    if (!window.THEATER3D || totalFrames <= 0) return;
+    const clamped = Math.min(Math.max(0, Math.round(frameIdx)), totalFrames - 1);
+    const info = window.THEATER3D.draw(clamped);
+    updateControls(info);
+  }
+
+  function tick(ts) {
+    if (!playing) return;
+    if (lastTs) {
+      const dt = Math.min(0.1, (ts - lastTs) / 1000);
+      curFrame += dt * FPS * speed;
+      if (curFrame >= totalFrames - 1) {
+        curFrame = totalFrames - 1;
+        renderAt(curFrame);
+        playing = false;
+        updateControls();
+        return;
+      }
+      renderAt(curFrame);
+    }
+    lastTs = ts;
+    rafId = requestAnimationFrame(tick);
+  }
+
+  function setPlaying(p) {
+    playing = p && totalFrames > 1;
+    if (playing && curFrame >= totalFrames - 1) curFrame = 0;
+    lastTs = 0;
+    if (rafId) cancelAnimationFrame(rafId);
+    updateControls();
+    if (playing) rafId = requestAnimationFrame(tick);
+  }
+
+  function rebuildProgram(keepTime) {
+    if (!rawMsg || !rawMsg.payload) return;
+    const rep = rawMsg.payload;
+    if (!rep.frames || rep.frames.length < 2) {
+      playing = false;
+      showMessage(
+        rep.meta?.title || "本局无物理回放帧",
+        rep.meta?.error || rawMsg.summary || "设计未通过校验或未提交本关文件。"
+      );
+      return;
+    }
+    try {
+      const prevRatio = keepTime && totalFrames > 1 ? curFrame / (totalFrames - 1) : 0;
+      const meta = rep.meta || {};
+      const clipCfg = {
+        replay: rep,
+        title: meta.title || `第 ${rep.level?.id ?? ""} 关 · ${rep.level?.name ?? ""}`,
+        sub: meta.sub || rawMsg.summary || "",
+        analysis: analysisMode,
+        slow: slowMode,
+        build: buildIntro ? { pre: 3.6, a0: 0.4, a1: 2.9, grow: 0.35 } : false,
+      };
+      const progInfo = window.THEATER3D.setProgram({ clips: [clipCfg], fade: 0 });
+      totalFrames = Math.max(1, progInfo.frames || 1);
+      totalSec = rep.frames[rep.frames.length - 1]?.t || (totalFrames / FPS);
+      scrubber.max = String(Math.max(0, totalFrames - 1));
+      curFrame = keepTime ? Math.round(prevRatio * (totalFrames - 1)) : 0;
+      hideMessage();
+      renderAt(curFrame);
+      if (!keepTime) setPlaying(true);
+    } catch (err) {
+      console.error("THEATER3D init failed:", err);
+      showMessage("3D 渲染初始化失败", String(err && err.message ? err.message : err));
+    }
+  }
+
+  btnPlay.addEventListener("click", () => setPlaying(!playing));
+  btnReset.addEventListener("click", () => {
+    curFrame = 0;
+    renderAt(0);
+    setPlaying(true);
+  });
+  scrubber.addEventListener("input", () => {
+    setPlaying(false);
+    curFrame = Number(scrubber.value);
+    renderAt(curFrame);
+  });
+  speedSel.addEventListener("change", () => {
+    speed = parseFloat(speedSel.value) || 1.0;
+  });
+  btnAnalysis.addEventListener("click", () => {
+    analysisMode = !analysisMode;
+    btnAnalysis.classList.toggle("active", analysisMode);
+    rebuildProgram(true);
+  });
+  btnSlow.addEventListener("click", () => {
+    slowMode = !slowMode;
+    btnSlow.classList.toggle("active", slowMode);
+    rebuildProgram(true);
+  });
+  btnBuild.addEventListener("click", () => {
+    buildIntro = !buildIntro;
+    btnBuild.classList.toggle("active", buildIntro);
+    rebuildProgram(false);
+  });
+
+  window.addEventListener("keydown", (e) => {
+    if (e.code === "Space") {
+      e.preventDefault();
+      setPlaying(!playing);
+    } else if (e.key === "ArrowLeft") {
+      e.preventDefault();
+      setPlaying(false);
+      curFrame = Math.max(0, Math.round(curFrame) - (e.shiftKey ? 15 : 1));
+      renderAt(curFrame);
+    } else if (e.key === "ArrowRight") {
+      e.preventDefault();
+      setPlaying(false);
+      curFrame = Math.min(totalFrames - 1, Math.round(curFrame) + (e.shiftKey ? 15 : 1));
+      renderAt(curFrame);
+    }
+  });
+
+  window.addEventListener("message", (e) => {
+    if (!e.data) return;
+    if (e.data.type === "VOXEL_ARENA_REPLAY") {
+      rawMsg = e.data;
+      rebuildProgram(false);
+    } else if (e.data.type === "VOXEL_ARENA_SEEK" && window.THEATER3D && totalFrames > 1) {
+      setPlaying(false);
+      const sec = typeof e.data.seconds === "number" ? e.data.seconds : (Number(e.data.t || 0) / FPS);
+      try {
+        curFrame = window.THEATER3D.frameOf(0, sec);
+      } catch {
+        curFrame = Math.round(sec * FPS);
+      }
+      renderAt(curFrame);
+    }
+  });
+
+  if (window.__PENDING_REPLAY_MSG__) {
+    rawMsg = window.__PENDING_REPLAY_MSG__;
+    rebuildProgram(false);
+  }
+  window.parent.postMessage({ type: "VOXEL_ARENA_VIEWER_READY" }, "*");
+</script>
+</body>
+</html>
