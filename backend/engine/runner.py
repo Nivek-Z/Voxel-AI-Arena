@@ -93,7 +93,24 @@ def load_replay_gz(rel_path: str) -> Dict[str, Any]:
         return json.loads(f.read().decode("utf-8"))
 
 
-def run_arena_match(
+def run_arena_match(**kwargs) -> Dict[str, Any]:
+    """Run the referee and bots to completion without an external seat."""
+    driver = _arena_match(**kwargs)
+    try:
+        next(driver)
+    except StopIteration as finished:
+        return finished.value
+    finally:
+        driver.close()
+    raise RuntimeError("Automated matches cannot pause for seat input.")
+
+
+def play_arena_match(*, human_seat: int, **kwargs):
+    """Yield the initial state and accept one action with each generator resume."""
+    return _arena_match(human_seat=human_seat, record_replay=False, **kwargs)
+
+
+def _arena_match(
     *,
     manifest: Dict[str, Any],
     mode_key: str,
@@ -105,7 +122,8 @@ def run_arena_match(
     package_files: Optional[Dict[str, str]] = None,
     compiled_engine_path: str = "",
     record_replay: bool = True,
-) -> Dict[str, Any]:
+    human_seat: Optional[int] = None,
+):
     """Execute one complete sandboxed match for ANY arena conforming to the Universal Arena Contract.
 
     Supports:
@@ -191,6 +209,8 @@ def run_arena_match(
             or interaction_model == "benchmark_suite"
             or (submission_format == "file_bundle" and (not has_bundle_bot or interaction_model == "single_shot"))
         )
+        if human_seat is not None and (use_declarative or interaction_model != "realtime_tick"):
+            raise ValueError("This match does not accept per-step player input.")
 
         if use_declarative:
             payloads: List[str] = []
@@ -216,6 +236,9 @@ def run_arena_match(
             procs: List[Optional[BotProcess]] = []
             try:
                 for i, p in enumerate(enriched_participants):
+                    if i == human_seat:
+                        procs.append(None)
+                        continue
                     ok, errs, norm_code, lang = validate_submission_artifact(
                         p["code"],
                         manifest=manifest,
@@ -262,9 +285,24 @@ def run_arena_match(
                         procs.append(None)
 
                 max_timeouts_before_retire = int(limits.get("max_timeouts", 20))
+                if human_seat is not None:
+                    if any((bp is None or not bp.alive) for i, bp in enumerate(procs) if i != human_seat):
+                        raise RuntimeError("A replay opponent could not start.")
+                    # Custom tick referees may provide a full board snapshot for live views.
+                    snapshot = getattr(ref, "snapshot", None)
+                    experience_frame = getattr(ref, "experience_frame", None)
+
+                    def player_frame(frame):
+                        if callable(experience_frame):
+                            return experience_frame(human_seat, frame)
+                        return snapshot() if callable(snapshot) else frame
+
+                    human_action = yield {"setup": setup_info, "frame": player_frame(setup_info.get("initial_frame", {}))}
 
                 for _step in range(max_steps):
                     actions: List[Optional[str]] = [None] * len(enriched_participants)
+                    if human_seat is not None:
+                        actions[human_seat] = human_action
                     if interaction_model != "single_shot" or _step == 0:
                         active_seats = []
                         for i, bp in enumerate(procs):
@@ -300,6 +338,11 @@ def run_arena_match(
 
                     over, frame = ref.step(actions)
                     _append_frame(frame)
+                    if human_seat is not None:
+                        human_action = yield {
+                            "frame": player_frame(frame),
+                            "done": over or _step + 1 >= max_steps,
+                        }
                     if over:
                         break
 

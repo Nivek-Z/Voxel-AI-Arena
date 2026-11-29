@@ -293,6 +293,17 @@ class BoomerangReferee:
         frame = self._build_frame()
         return self.game.over, frame
 
+    def experience_frame(self, seat: int, frame: Dict[str, Any]) -> Dict[str, Any]:
+        g = self.game
+        assert g is not None
+        hidden = {k for k in range(g.n) if not g.can_see(seat, k)}
+        hidden_props = {f"dart_{k}" for k in hidden if g.d[k].st == D_HAND}
+        return {
+            **frame,
+            "actors": [a for a in frame["actors"] if a["seat"] not in hidden],
+            "props": [p for p in frame["props"] if p["id"] not in hidden_props],
+        }
+
     def _build_frame(self) -> Dict[str, Any]:
         g = self.game
         assert g is not None

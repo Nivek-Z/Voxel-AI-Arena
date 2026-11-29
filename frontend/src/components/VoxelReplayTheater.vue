@@ -19,14 +19,14 @@
           {{ currentHud.status }}
         </span>
       </div>
-      <div class="theater-cam-btns">
+      <div v-if="!live" class="theater-cam-btns">
         <button class="btn btn-sm" @click="setCameraPreset('iso')">等距视角</button>
         <button class="btn btn-sm" @click="setCameraPreset('side')">侧视视角</button>
         <button class="btn btn-sm" @click="setCameraPreset('top')">俯视视角</button>
       </div>
     </div>
 
-    <div class="theater-controls">
+    <div v-if="!live" class="theater-controls">
       <div class="scrubber-wrap">
         <div class="event-markers">
           <span
@@ -88,6 +88,7 @@ import {
 const props = defineProps<{
   replay: any;
   voxelModels: Record<string, VoxelModelData>;
+  live?: boolean;
 }>();
 
 const emit = defineEmits<{
@@ -487,6 +488,12 @@ function renderFrameAt(head: number, elapsedSec: number) {
   }
 
   // 2. Interpolate actors
+  if (props.live) {
+    for (const { rig, ring } of avatarMap.values()) {
+      rig.root.visible = false;
+      ring.visible = false;
+    }
+  }
   const actors1BySeat = new Map<number, any>();
   for (const a of f1.actors || []) actors1BySeat.set(a.seat, a);
 
@@ -707,7 +714,9 @@ function loop(now: number) {
 
   const tickRate = props.replay?.tick_rate || 20;
   const maxIdx = Math.max(0, totalFrames.value - 1);
-  if (playing.value && maxIdx > 0) {
+  if (props.live) {
+    playhead = Math.min(maxIdx, Math.max(maxIdx - 1, playhead + dt * tickRate));
+  } else if (playing.value && maxIdx > 0) {
     playhead += dt * tickRate * speed.value;
     if (playhead >= maxIdx) {
       playhead = maxIdx;
@@ -760,6 +769,7 @@ defineExpose({ seekTo });
 function initScene() {
   const el = canvasHost.value;
   if (!el) return;
+  disposeRenderer();
   const w = el.clientWidth || 860;
   const h = el.clientHeight || 520;
 
@@ -796,6 +806,7 @@ function initScene() {
   scene.add(rim);
 
   controls = new OrbitControls(camera, renderer.domElement);
+  controls.enabled = !props.live;
   controls.enableDamping = true;
   controls.dampingFactor = 0.08;
   controls.maxPolarAngle = Math.PI * 0.56;
@@ -841,11 +852,16 @@ onMounted(() => {
 
 watch(() => props.replay, initScene);
 
-onBeforeUnmount(() => {
+function disposeRenderer() {
   cancelAnimationFrame(rafId);
-  window.removeEventListener("resize", handleResize);
   controls?.dispose();
   renderer?.dispose();
+  renderer?.forceContextLoss();
+}
+
+onBeforeUnmount(() => {
+  window.removeEventListener("resize", handleResize);
+  disposeRenderer();
 });
 </script>
 

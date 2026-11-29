@@ -9,16 +9,24 @@
           <RouterLink :to="backPath" class="back-link">← 返回</RouterLink>
           <h1 style="margin-top: 8px;">{{ headerTitle }}</h1>
           <div class="replay-meta-line">
-            <span v-if="matchInfo">{{ trackLabel }}</span>
+            <span v-if="matchInfo">{{ takingOver ? '单局体验' : trackLabel }}</span>
             <span v-if="isPreview" style="color: var(--warning);">草稿门禁预览</span>
             <span v-if="matchInfo || isPreview">·</span>
             <span class="mono">Seed {{ replay.seed }}</span>
           </div>
         </div>
-        <div class="summary-text">{{ replay.result?.summary }}</div>
+        <div v-if="!takingOver" class="summary-text">{{ replay.result?.summary }}</div>
       </div>
 
-      <div class="theater-layout">
+      <ReplayTakeover
+        v-if="takeover && matchInfo"
+        :key="matchInfo.id"
+        :match-id="matchInfo.id"
+        :options="takeover"
+        @active="takingOver = $event"
+      />
+
+      <div v-if="!takingOver" class="theater-layout">
         <div>
           <!-- Protocol 1: Universal 3D Voxel Scene-Graph -->
           <VoxelReplayTheater
@@ -169,13 +177,19 @@
 </template>
 
 <script setup lang="ts">
-import { computed, onBeforeUnmount, onMounted, ref, shallowRef } from "vue";
+import { computed, onBeforeUnmount, onMounted, ref, shallowRef, watch } from "vue";
 import { useRoute } from "vue-router";
 import { apiRequest } from "../lib/api";
+import ReplayTakeover from "../components/ReplayTakeover.vue";
 import VoxelReplayTheater from "../components/VoxelReplayTheater.vue";
 
 const route = useRoute();
 const isPreview = computed(() => route.name === "draft-preview");
+const replayUrl = computed(() => {
+  if (route.name === "draft-preview") return `/api/v1/admin/arenas/drafts/${route.params.versionId}/preview-replay`;
+  if (route.name === "match-replay") return `/api/v1/matches/${route.params.id}/replay`;
+  return null;
+});
 const theaterRef = ref<InstanceType<typeof VoxelReplayTheater> | null>(null);
 const customIframeRef = ref<HTMLIFrameElement | null>(null);
 
@@ -186,9 +200,12 @@ const viewerAssetsBase = ref("");
 const activeViewerKey = ref("");
 const error = ref("");
 const activeTick = ref(0);
+const takeover = shallowRef<any>(null);
+const takingOver = ref(false);
 
 const backPath = computed(() => {
   if (isPreview.value) return "/admin";
+  if (matchInfo.value?.arena_archived) return "/matches";
   return matchInfo.value ? `/arenas/${matchInfo.value.arena_slug}` : "/";
 });
 
@@ -334,29 +351,34 @@ const fallbackParticipants = computed(() => {
   }));
 });
 
-onMounted(async () => {
-  window.addEventListener("message", handleViewerMessage);
+watch(replayUrl, async (url, _, onCleanup) => {
+  if (!url) return;
+  let stale = false;
+  onCleanup(() => { stale = true; });
+  replay.value = null;
+  matchInfo.value = null;
+  takeover.value = null;
+  takingOver.value = false;
+  error.value = "";
+  activeTick.value = 0;
+  activeViewerKey.value = "";
   try {
-    if (isPreview.value) {
-      const data = await apiRequest(`/api/v1/admin/arenas/drafts/${route.params.versionId}/preview-replay`);
-      replay.value = data.replay;
-      voxelModels.value = data.voxel_models || {};
-      viewerAssetsBase.value = data.viewer_assets_base || "";
-    } else {
-      const data = await apiRequest(`/api/v1/matches/${route.params.id}/replay`);
-      matchInfo.value = data.match;
-      replay.value = data.replay;
-      voxelModels.value = data.voxel_models || {};
-      viewerAssetsBase.value = data.viewer_assets_base || "";
-    }
+    const data = await apiRequest(url);
+    if (stale) return;
+    matchInfo.value = data.match ?? null;
+    takeover.value = data.takeover ?? null;
+    replay.value = data.replay;
+    voxelModels.value = data.voxel_models || {};
+    viewerAssetsBase.value = data.viewer_assets_base || "";
     if (viewerTemplates.value.length) {
       activeViewerKey.value = viewerTemplates.value[0].key;
     }
   } catch (e: any) {
-    error.value = e.message || "无法加载回放";
+    if (!stale) error.value = e.message || "无法加载回放";
   }
-});
+}, { immediate: true });
 
+onMounted(() => window.addEventListener("message", handleViewerMessage));
 onBeforeUnmount(() => {
   window.removeEventListener("message", handleViewerMessage);
 });

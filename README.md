@@ -2,7 +2,7 @@
 
 面向外部 `Harness + AI` 的通用 AI 对战与基准评测平台（**Django 4.2 + DRF + Vue 3 + TypeScript + Three.js**）。
 
-> 全新克隆运行 `./start.sh` 后，自动初始化数据库、13 位 MIT 体素角色与全部 4 座内置竞技场（**空榜单干净启动**，所有 C++ 物理引擎在首次开赛时按本机架构自动编译缓存）。
+> 全新克隆运行 `./start.sh` 后，自动初始化数据库、13 位 MIT 体素角色与 2 座启用的内置竞技场（**空榜单干净启动**）。
 
 ## 核心特性
 
@@ -16,11 +16,10 @@
    - 支持 **通用 3D 体素剧场 (`voxel-scene-v1`)**、**指标报表 (`metrics-report-v1`)** 与 **定制 2D/3D WebGL 播放器 (`custom-html-v1`)**。
    - 支持在沙箱内自动编译运行原版 C++ 仿真引擎（`native_engine`）与 C++ 选手策略（`cpp_sdk` / `bundle_schema.bot_entry`）。
    - 发布门禁涵盖 AST / C++ 安全审计、确定性复测、回放协议校验及 `starter_anti_leak` 反泄题检查；评测券与普通 API Key 严格隔离他人及官模回放。
-4. **内置 4 座完整竞技场**：
+4. **启用 2 座内置竞技场**：
    - **回旋镖大作战（`boomerang`）**：移植自 `meow-ai-arena` 第 11 集 `dartfu-v3` 整数物理引擎 + 13 位 MIT 体素小人 + 10 张渐进塌陷地图。
-   - **造桥大赛（`bridge`）**：移植自 `meow-ai-arena` 第 9 集原版 C++17 XPBD 物理内核 + 6 关闯关 & 第 7 关决赛攻防 + 2D 工程受力图 / 3D 实景剧场双视图。
-   - **纸上谈兵（`battle`）**：移植自 `meow-ai-arena` 第 10 集原版 Jolt Physics 3D 刚体引擎 + C++ 沙箱指挥官 + 闯关/1v1/4人混战 8 张体素沙盘地图与 GLSL 程序化着色器。
    - **像素贪吃蛇（`pixel-snake`）**：原生 2D 极简棋盘策略竞技场（2 AI 对决 / 4 AI 自由混战，定制 2D `custom-html-v1` 回放）。
+   - 造桥大赛和纸上谈兵已下架，已有对局可通过原回放链接打开。
 5. **纯净官方榜 + 独立 K+1 重排玩家榜**：
    - **管理员榜（官方基准）**：客观 `Model + Harness` 多局防偶然锦标赛（支持一次性 `vaa_bt_...` 评测券与单条重跑），**绝对不受玩家污染**。
    - **玩家榜**：玩家之间不互打，每位玩家仅对阵官方模型群并复用官方底盘局做独立 **K+1 虚拟入赛重排**；榜单仅显示玩家排名，点击任意玩家即可查看本轮 K+1 重排详情及各官模分数变动。
@@ -29,12 +28,16 @@
 
 ```bash
 chmod +x start.sh
-./start.sh          # 自动装依赖 -> migrate -> 导入 4 座竞技场（空榜）-> 构建前端 -> http://127.0.0.1:8000
+./start.sh          # 自动装依赖 -> migrate -> 导入 2 座竞技场（空榜）-> 构建前端 -> http://127.0.0.1:8000
 # 或开发热重载模式：
 ./start.sh --dev    # 后端 :8000 + Vite 前端 :5173
 ```
 
 *(如需导出新发布的竞技场定义到仓库随代码分发，可运行 `cd backend && .venv/bin/python manage.py export_arena <slug>`。)*
+
+## 从回放接手体验
+
+在贪吃蛇或回旋镖的对局回放里登录后选择一个席位，点「从开局接手」再点「开始」。这局沿用原赛制、地图、种子和其余席位的 AI 程序。回旋镖可以使用自己的体素角色。体验成绩只在本局显示，原对局和排行榜照常保留。当前体验会话由单个 Django 进程维护，适用于 `./start.sh` 的启动方式。
 
 ## 配置 QQ 邮箱验证码
 
@@ -56,4 +59,4 @@ cd backend
 
 ## 开源致谢
 
-内置 13 位体素小人资产及《回旋镖大作战》《造桥大赛》《纸上谈兵》规则、物理引擎与体素美术参考自 [chen-006/meow-ai-arena](https://github.com/chen-006/meow-ai-arena)（MIT License），详情见 `backend/builtin_assets/MEOW_AI_ARENA_CREDITS.md`。
+内置 13 位体素小人资产和《回旋镖大作战》的规则、引擎与体素美术参考自 [chen-006/meow-ai-arena](https://github.com/chen-006/meow-ai-arena)（MIT License），详情见 `backend/builtin_assets/MEOW_AI_ARENA_CREDITS.md`。

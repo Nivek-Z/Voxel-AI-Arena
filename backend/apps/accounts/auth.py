@@ -17,6 +17,7 @@ def ensure_profile(user):
 
 class APIKeyOrTokenAuthentication(authentication.BaseAuthentication):
     keyword = "Bearer"
+    track_usage = True
 
     def authenticate(self, request):
         raw = None
@@ -44,7 +45,8 @@ class APIKeyOrTokenAuthentication(authentication.BaseAuthentication):
         if not api_key.user.is_active:
             raise exceptions.AuthenticationFailed("User account is disabled.")
 
-        APIKey.objects.filter(pk=api_key.pk).update(last_used_at=timezone.now())
+        if self.track_usage:
+            APIKey.objects.filter(pk=api_key.pk).update(last_used_at=timezone.now())
         ensure_profile(api_key.user)
         return (api_key.user, api_key)
 

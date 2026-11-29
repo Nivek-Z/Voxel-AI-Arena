@@ -3,7 +3,7 @@ from rest_framework import permissions, status
 from rest_framework.response import Response
 from rest_framework.views import APIView
 
-from apps.accounts.auth import ensure_profile
+from apps.accounts.auth import APIKeyOrTokenAuthentication, ensure_profile
 from apps.accounts.avatars import avatar_url
 from apps.accounts.models import APIKey
 from apps.arenas.models import Arena
@@ -14,6 +14,13 @@ from apps.matches.player_eval import (
     plan_player_evaluation,
     serialize_player_eval_run,
     start_player_eval_run,
+)
+from apps.matches.replay_takeover import (
+    TakeoverStartForm,
+    TakeoverStepForm,
+    start_takeover,
+    takeover_options,
+    user_takeover,
 )
 from apps.matches.services import (
     recompute_leaderboard,
@@ -79,6 +86,7 @@ def serialize_match(m: Match):
         "id": m.pk,
         "arena_slug": m.arena.slug,
         "arena_name": m.arena.name,
+        "arena_archived": m.arena.status == Arena.STATUS_ARCHIVED,
         "track": m.track,
         "mode_key": m.mode_key,
         "map_name": m.map_name,
@@ -403,8 +411,15 @@ class MatchListView(APIView):
                 {"error": "Benchmark tickets cannot browse historical matches to prevent solution leakage."},
                 status=status.HTTP_403_FORBIDDEN,
             )
+        try:
+            limit = min(100, max(1, int(request.query_params.get("limit", 30))))
+        except ValueError:
+            return Response({"error": "limit must be an integer."}, status=status.HTTP_400_BAD_REQUEST)
 
-        qs = Match.objects.select_related("arena").prefetch_related("participants__character").exclude(track=Match.TRACK_DRY_RUN)
+        qs = (
+            Match.objects.select_related("arena").prefetch_related("participants__character")
+            .exclude(track=Match.TRACK_DRY_RUN).exclude(arena__status=Arena.STATUS_ARCHIVED)
+        )
         if role == "player_api_key":
             if request.query_params.get("track") == Match.TRACK_BENCHMARK:
                 return Response(
@@ -451,7 +466,6 @@ class MatchListView(APIView):
 
         qs = qs.distinct()
         total = qs.count()
-        limit = min(100, max(1, int(request.query_params.get("limit", 30))))
         return Response({"total": total, "matches": [serialize_match(m) for m in qs[:limit]]})
 
 
@@ -496,5 +510,41 @@ class MatchReplayView(APIView):
                 "replay": replay,
                 "voxel_models": voxels_map,
                 "viewer_assets_base": f"/api/v1/arenas/versions/{m.arena_version_id}/assets/",
+                "takeover": takeover_options(m, list(m.participants.all())),
             }
         )
+
+
+class ReplayTakeoverStartView(APIView):
+    permission_classes = [permissions.IsAuthenticated]
+
+    def post(self, request, match_id):
+        try:
+            match = Match.objects.select_related("arena", "arena_version").get(pk=match_id)
+        except Match.DoesNotExist:
+            return Response({"error": "对局不存在。"}, status=status.HTTP_404_NOT_FOUND)
+        allowed, reason = _can_view_match_replay(request, match)
+        if not allowed:
+            return Response({"error": reason}, status=status.HTTP_403_FORBIDDEN)
+        form = TakeoverStartForm(data=request.data)
+        form.is_valid(raise_exception=True)
+        return Response(start_takeover(match, request.user, form.validated_data), status=status.HTTP_201_CREATED)
+
+
+class ReplayTakeoverAuthentication(APIKeyOrTokenAuthentication):
+    track_usage = False
+
+
+class ReplayTakeoverView(APIView):
+    authentication_classes = [ReplayTakeoverAuthentication]
+    permission_classes = [permissions.IsAuthenticated]
+
+    def post(self, request, session_id):
+        session = user_takeover(session_id, request.user.pk)
+        form = TakeoverStepForm(data=request.data)
+        form.is_valid(raise_exception=True)
+        return Response(session.advance(form.validated_data["step"], form.validated_data["input"]))
+
+    def delete(self, request, session_id):
+        user_takeover(session_id, request.user.pk).close()
+        return Response(status=status.HTTP_204_NO_CONTENT)

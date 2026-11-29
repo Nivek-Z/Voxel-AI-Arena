@@ -74,6 +74,8 @@ from apps.matches.views import (
     PlayerEvalRunCancelView,
     PlayerEvalRunDetailView,
     PlayerEvalRunListCreateView,
+    ReplayTakeoverStartView,
+    ReplayTakeoverView,
 )
 
 
@@ -208,6 +210,8 @@ urlpatterns = [
     path("api/v1/matches", MatchListView.as_view()),
     path("api/v1/matches/<int:match_id>", MatchDetailView.as_view()),
     path("api/v1/matches/<int:match_id>/replay", MatchReplayView.as_view()),
+    path("api/v1/matches/<int:match_id>/takeover", ReplayTakeoverStartView.as_view()),
+    path("api/v1/replay-takeovers/<uuid:session_id>", ReplayTakeoverView.as_view()),
     # Least-privilege Admin Benchmark Tickets (for external tested AI)
     path("api/v1/benchmark-ticket", BenchmarkTicketInfoView.as_view()),
     path("api/v1/benchmark-ticket/dry-run", BenchmarkTicketDryRunView.as_view()),

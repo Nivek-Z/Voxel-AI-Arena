@@ -35,7 +35,7 @@ export function setAuth(token: string | null, user: AuthUser | null) {
 
 export async function apiRequest<T = any>(
   path: string,
-  options: { method?: string; body?: any } = {}
+  options: { method?: string; body?: any; keepalive?: boolean } = {}
 ): Promise<T> {
   const headers: Record<string, string> = {
     Accept: "application/json",
@@ -46,6 +46,7 @@ export async function apiRequest<T = any>(
   const init: RequestInit = {
     method: options.method || "GET",
     headers,
+    keepalive: options.keepalive,
   };
   if (options.body instanceof FormData) {
     init.body = options.body;

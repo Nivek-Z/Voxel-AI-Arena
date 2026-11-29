@@ -48,15 +48,6 @@
                   <path d="M5 17C6.5 8 15 5 19 10.5C20.5 13 18 18.5 10.5 18" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" />
                   <circle cx="5.5" cy="16.5" r="2" fill="currentColor" />
                 </svg>
-                <svg v-else-if="a.slug.includes('bridge')" width="22" height="22" viewBox="0 0 24 24" fill="none">
-                  <path d="M3 16H21" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" />
-                  <path d="M4 16L8.5 9L12 16L15.5 9L20 16" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round" />
-                </svg>
-                <svg v-else-if="a.slug.includes('battle')" width="22" height="22" viewBox="0 0 24 24" fill="none">
-                  <circle cx="12" cy="12" r="7.5" stroke="currentColor" stroke-width="1.5" />
-                  <path d="M12 4.5V19.5M4.5 12H19.5" stroke="currentColor" stroke-width="1.3" opacity="0.55" />
-                  <circle cx="12" cy="12" r="2.2" fill="currentColor" />
-                </svg>
                 <svg v-else-if="a.slug.includes('snake')" width="22" height="22" viewBox="0 0 24 24" fill="none">
                   <path d="M5 17V12H11V7H16V13H19" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" />
                   <circle cx="18.5" cy="6.5" r="2" fill="#3279F9" />
