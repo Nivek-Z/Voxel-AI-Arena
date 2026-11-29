@@ -4,6 +4,8 @@ export interface AuthUser {
   id: number;
   username: string;
   display_name: string;
+  email: string | null;
+  avatar_url: string | null;
   role: "player" | "admin";
   is_admin: boolean;
   scopes: string[];
@@ -45,7 +47,9 @@ export async function apiRequest<T = any>(
     method: options.method || "GET",
     headers,
   };
-  if (options.body !== undefined) {
+  if (options.body instanceof FormData) {
+    init.body = options.body;
+  } else if (options.body !== undefined) {
     headers["Content-Type"] = "application/json";
     init.body = JSON.stringify(options.body);
   }
@@ -63,6 +67,7 @@ export async function apiRequest<T = any>(
     const msg =
       data.error ||
       (Array.isArray(data.details) ? data.details.join("; ") : null) ||
+      Object.values(data || {}).find((value): value is string[] => Array.isArray(value) && typeof value[0] === "string")?.[0] ||
       `HTTP ${res.status}`;
     const err: any = new Error(msg);
     err.status = res.status;

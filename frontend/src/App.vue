@@ -18,15 +18,16 @@
 
         <div class="nav-right">
           <template v-if="authState.user">
-            <span class="user-badge">
+            <button class="user-badge btn btn-ghost btn-sm" aria-label="账号设置" @click="accountDialog = 'account'">
+              <PlayerAvatar :src="authState.user.avatar_url" :size="28" />
               {{ authState.user.display_name }}
               <span v-if="authState.user.is_admin" class="pill pill--accent">Admin</span>
-            </span>
+            </button>
             <button class="btn btn-ghost btn-sm" @click="doLogout">退出</button>
           </template>
           <template v-else>
             <RouterLink to="/connect" class="btn btn-sm nav-secondary-cta">接入指南</RouterLink>
-            <button class="btn btn-primary btn-sm" @click="showAuthModal = true">登录</button>
+            <button class="btn btn-primary btn-sm" @click="accountDialog = 'auth'">登录</button>
           </template>
         </div>
       </div>
@@ -36,53 +37,16 @@
       <RouterView />
     </main>
 
-    <div v-if="showAuthModal" class="modal-backdrop" @click.self="showAuthModal = false">
-      <div class="modal-panel">
-        <div class="section-head" style="margin-bottom: 24px;">
-          <h2>{{ authMode === "login" ? "登录" : "创建账号" }}</h2>
-          <div class="segmented">
-            <button :class="{ active: authMode === 'login' }" @click="authMode = 'login'">登录</button>
-            <button :class="{ active: authMode === 'register' }" @click="authMode = 'register'">注册</button>
-          </div>
-        </div>
-
-        <div v-if="authError" class="banner banner--error">{{ authError }}</div>
-
-        <form class="auth-form" @submit.prevent="submitAuth">
-          <div class="field">
-            <label>用户名</label>
-            <input v-model="username" class="input" placeholder="username" required />
-          </div>
-          <div v-if="authMode === 'register'" class="field">
-            <label>显示昵称</label>
-            <input v-model="displayName" class="input" placeholder="可选" />
-          </div>
-          <div class="field">
-            <label>密码</label>
-            <input v-model="password" type="password" class="input" placeholder="••••••" required />
-          </div>
-          <div class="auth-actions">
-            <button type="submit" class="btn btn-primary" :disabled="authBusy">
-              {{ authBusy ? "处理中…" : authMode === "login" ? "登录" : "创建账号" }}
-            </button>
-            <button type="button" class="btn btn-ghost" @click="showAuthModal = false">取消</button>
-          </div>
-        </form>
-
-        <div class="quick-demo">
-          <span class="quick-label">快速体验</span>
-          <button class="btn btn-sm" @click="quickLogin('admin', 'admin123')">管理员</button>
-          <button class="btn btn-sm" @click="quickLogin('alice', 'player123')">玩家</button>
-        </div>
-      </div>
-    </div>
+    <AccountDialog v-if="accountDialog" :open-account="accountDialog === 'account'" @close="accountDialog = null" />
   </div>
 </template>
 
 <script setup lang="ts">
-import { computed, ref } from "vue";
+import { computed, ref, watch } from "vue";
 import { useRoute, useRouter } from "vue-router";
 import { apiRequest, authState, setAuth } from "./lib/api";
+import AccountDialog from "./components/AccountDialog.vue";
+import PlayerAvatar from "./components/PlayerAvatar.vue";
 import VoxelMark from "./components/VoxelMark.vue";
 
 const route = useRoute();
@@ -90,46 +54,21 @@ const router = useRouter();
 const isArenasActive = computed(() => route.path === "/" || route.path.startsWith("/arenas"));
 const isMatchesActive = computed(() => route.path.startsWith("/matches"));
 
-const showAuthModal = ref(false);
-const authMode = ref<"login" | "register">("login");
-const username = ref("");
-const password = ref("");
-const displayName = ref("");
-const authError = ref("");
-const authBusy = ref(false);
-
-async function submitAuth() {
-  authError.value = "";
-  authBusy.value = true;
-  try {
-    const endpoint = authMode.value === "login" ? "/api/v1/auth/login" : "/api/v1/auth/register";
-    const body =
-      authMode.value === "login"
-        ? { username: username.value, password: password.value }
-        : { username: username.value, password: password.value, display_name: displayName.value };
-    const data = await apiRequest(endpoint, { method: "POST", body });
-    setAuth(data.token, data.user);
-    showAuthModal.value = false;
-    username.value = "";
-    password.value = "";
-  } catch (e: any) {
-    authError.value = e.message || "认证失败";
-  } finally {
-    authBusy.value = false;
+const accountDialog = ref<"auth" | "account" | null>(null);
+watch([() => route.query.account, () => authState.ready], ([account, ready]) => {
+  if (account === "password" && ready) {
+    accountDialog.value = "account";
+    const query = { ...route.query };
+    delete query.account;
+    void router.replace({ query });
   }
-}
-
-async function quickLogin(u: string, p: string) {
-  username.value = u;
-  password.value = p;
-  authMode.value = "login";
-  await submitAuth();
-}
+}, { immediate: true });
 
 async function doLogout() {
   try {
     await apiRequest("/api/v1/auth/logout", { method: "POST" });
   } catch {}
+  accountDialog.value = null;
   setAuth(null, null);
   if (route.path.startsWith("/admin")) {
     router.push("/");
@@ -244,32 +183,4 @@ async function doLogout() {
   white-space: nowrap;
 }
 
-.auth-form {
-  display: flex;
-  flex-direction: column;
-  gap: 16px;
-}
-
-.auth-actions {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  margin-top: 8px;
-}
-
-.quick-demo {
-  margin-top: 24px;
-  padding-top: 20px;
-  border-top: 1px solid var(--hairline);
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  flex-wrap: wrap;
-}
-
-.quick-label {
-  font-size: 12.5px;
-  color: var(--text-muted);
-  margin-right: 4px;
-}
 </style>

@@ -4,6 +4,7 @@ from rest_framework.response import Response
 from rest_framework.views import APIView
 
 from apps.accounts.auth import ensure_profile
+from apps.accounts.avatars import avatar_url
 from apps.accounts.models import APIKey
 from apps.arenas.models import Arena
 from apps.characters.models import AICharacter, VoxelAsset
@@ -40,7 +41,7 @@ def _request_access_role(request):
         if isinstance(auth, APIKey):
             if prof.is_admin and auth.has_scope("admin"):
                 return "admin"
-            return "player_api_key"
+            return "browser" if auth.kind == APIKey.KIND_SESSION else "player_api_key"
         if prof.is_admin:
             return "admin"
         return "browser"
@@ -109,6 +110,35 @@ def serialize_match(m: Match):
     }
 
 
+def _player_leaderboard_entries(entries):
+    characters = {
+        char_id: {"name": name, "avatar_url": avatar_url(revision)}
+        for char_id, name, revision in AICharacter.objects.filter(
+            pk__in=[row["entity_id"] for row in entries],
+        ).values_list("pk", "name", "owner__avatar__revision")
+    }
+
+    def annotate_standings(view, identity):
+        return {
+            **view,
+            "shadow_standings": [
+                {**standing, **identity} if standing.get("is_player") else standing
+                for standing in view.get("shadow_standings", [])
+            ],
+        }
+
+    updated = []
+    for row in entries:
+        identity = characters.get(row["entity_id"], {"avatar_url": None})
+        current = {**annotate_standings(row, identity), **identity}
+        if "mode_shadows" in row:
+            current["mode_shadows"] = {
+                mode: annotate_standings(view, identity) for mode, view in row["mode_shadows"].items()
+            }
+        updated.append(current)
+    return updated
+
+
 class ArenaLeaderboardView(APIView):
     permission_classes = [permissions.AllowAny]
 
@@ -152,6 +182,10 @@ class ArenaLeaderboardView(APIView):
             is_overall=is_overall,
         )
 
+        entries = snap.entries if snap else []
+        if track == LeaderboardSnapshot.TRACK_PLAYER and entries:
+            entries = _player_leaderboard_entries(entries)
+
         return Response(
             {
                 "arena_slug": arena.slug,
@@ -164,7 +198,7 @@ class ArenaLeaderboardView(APIView):
                 "available_modes": available_modes,
                 "benchmark_policy": (manifest.get("benchmark_policy", {}) if ver else {}),
                 "player_policy": (manifest.get("player_policy", {}) if ver else {}),
-                "entries": snap.entries if snap else [],
+                "entries": entries,
             }
         )
 

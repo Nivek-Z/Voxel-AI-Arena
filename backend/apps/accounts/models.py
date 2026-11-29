@@ -1,5 +1,6 @@
 import hashlib
 import secrets
+import uuid
 from django.contrib.auth.models import User
 from django.db import models
 
@@ -15,6 +16,7 @@ class UserProfile(models.Model):
     user = models.OneToOneField(User, on_delete=models.CASCADE, related_name="profile")
     role = models.CharField(max_length=16, choices=ROLE_CHOICES, default=ROLE_PLAYER)
     display_name = models.CharField(max_length=64, blank=True)
+    verified_email = models.EmailField(unique=True, null=True, blank=True, editable=False)
     created_at = models.DateTimeField(auto_now_add=True)
 
     @property
@@ -23,6 +25,31 @@ class UserProfile(models.Model):
 
     def __str__(self) -> str:
         return f"{self.user.username} ({self.role})"
+
+
+class UserAvatar(models.Model):
+    user = models.OneToOneField(User, on_delete=models.CASCADE, related_name="avatar")
+    revision = models.UUIDField(default=uuid.uuid4, unique=True, editable=False)
+    image = models.BinaryField()
+
+
+class EmailVerification(models.Model):
+    REGISTER = "register"
+    RESET_PASSWORD = "reset_password"
+    CHANGE_PASSWORD = "change_password"
+    BIND_EMAIL = "bind_email"
+
+    email = models.EmailField()
+    purpose = models.CharField(max_length=20)
+    user = models.ForeignKey(User, null=True, on_delete=models.CASCADE)
+    code_hash = models.CharField(max_length=64)
+    sent_at = models.DateTimeField()
+    expires_at = models.DateTimeField()
+    consumed_at = models.DateTimeField(null=True)
+    attempts = models.PositiveSmallIntegerField(default=0)
+
+    class Meta:
+        constraints = [models.UniqueConstraint(fields=["email", "purpose"], name="account_email_code_purpose")]
 
 
 class APIKey(models.Model):

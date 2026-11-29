@@ -36,6 +36,12 @@ chmod +x start.sh
 
 *(如需导出新发布的竞技场定义到仓库随代码分发，可运行 `cd backend && .venv/bin/python manage.py export_arena <slug>`。)*
 
+## 配置 QQ 邮箱验证码
+
+1. 在 QQ 邮箱的设置中开启 SMTP 服务并生成授权码。服务器使用 `smtp.qq.com`，端口 `465`，开启 SSL。参见[腾讯云的邮箱配置文档](https://main.qcloudimg.com/raw/document/product/pdf/1270_46586_cn.pdf)。
+2. 将项目根目录的 [.env.example](.env.example) 复制为 `.env`。填写 `EMAIL_HOST_USER`（完整的 QQ 邮箱地址）和 `EMAIL_HOST_PASSWORD`（SMTP 授权码），然后重启 `./start.sh`。发件地址默认使用 `EMAIL_HOST_USER`，注册用户可以填写其他邮箱服务商的地址来收信。
+3. 在登录弹窗中注册或找回密码。已登录用户可点击右上角头像进入「账号设置」，上传头像或修改密码。已有账号可先使用原密码登录并绑定邮箱，之后即可通过邮箱找回密码。注册、绑定、找回和修改密码分别使用对应的 6 位验证码，10 分钟内有效。
+
 ## 默认演示账号
 
 - **管理员**：`admin` / `admin123`

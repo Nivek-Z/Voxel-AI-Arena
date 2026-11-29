@@ -5,16 +5,22 @@ from django.conf import settings
 from django.contrib import admin
 from django.http import FileResponse, HttpResponse, JsonResponse
 from django.urls import path, re_path
+from django.views.generic import RedirectView
 
 from apps.arenas.models import ArenaVersion
 
+from apps.accounts.avatars import AvatarUploadView, avatar_image
 from apps.accounts.views import (
     APIKeyListCreateView,
     APIKeyRevokeView,
+    BindEmailView,
+    ChangePasswordView,
+    EmailCodeView,
     LoginView,
     LogoutView,
     MeView,
     RegisterView,
+    ResetPasswordView,
 )
 from apps.arenas.agent_views import (
     AdminArenaAuthoringSpecView,
@@ -156,13 +162,23 @@ def api_not_found(request, path_rest: str = ""):
     return JsonResponse({"error": f"API endpoint '/api/{path_rest}' not found."}, status=404)
 
 
+account_password_settings = RedirectView.as_view(url="/?account=password")
+
 urlpatterns = [
+    path("django-admin/password_change/", account_password_settings, name="account-password-settings"),
+    path("django-admin/auth/user/<path:object_id>/password/", account_password_settings),
     path("django-admin/", admin.site.urls),
     # Auth & API Keys
     path("api/v1/auth/register", RegisterView.as_view()),
     path("api/v1/auth/login", LoginView.as_view()),
     path("api/v1/auth/logout", LogoutView.as_view()),
     path("api/v1/auth/me", MeView.as_view()),
+    path("api/v1/auth/email-code", EmailCodeView.as_view()),
+    path("api/v1/auth/email/bind", BindEmailView.as_view()),
+    path("api/v1/auth/password/reset", ResetPasswordView.as_view()),
+    path("api/v1/auth/password/change", ChangePasswordView.as_view()),
+    path("api/v1/auth/avatar", AvatarUploadView.as_view()),
+    path("api/v1/avatars/<uuid:revision>.png", avatar_image),
     path("api/v1/auth/api-keys", APIKeyListCreateView.as_view()),
     path("api/v1/auth/api-keys/<int:key_id>", APIKeyRevokeView.as_view()),
     # Progressive Disclosure Agent Entrypoints

@@ -271,16 +271,25 @@ class CharacterDetailView(APIView):
         if ch.owner_id != request.user.pk and not profile.is_admin:
             return Response({"error": "You can only edit your own characters."}, status=status.HTTP_403_FORBIDDEN)
 
-        if "name" in request.data and (request.data["name"] or "").strip():
-            ch.name = request.data["name"].strip()[:64]
+        changed = []
+        if "name" in request.data:
+            name = request.data["name"]
+            if not isinstance(name, str) or not 1 <= len(name.strip()) <= 64:
+                return Response({"error": "角色名称须为 1–64 个字符。"}, status=status.HTTP_400_BAD_REQUEST)
+            ch.name = name.strip()
+            changed.append("name")
         if "bio" in request.data:
             ch.bio = (request.data["bio"] or "").strip()[:240]
+            changed.append("bio")
         if "is_model_public" in request.data:
             ch.is_model_public = bool(request.data["is_model_public"])
+            changed.append("is_model_public")
         if "model_name" in request.data:
             ch.model_name = (request.data["model_name"] or "").strip()[:80]
+            changed.append("model_name")
         if "harness_name" in request.data:
             ch.harness_name = (request.data["harness_name"] or "").strip()[:80]
+            changed.append("harness_name")
         if "voxel_slug" in request.data:
             try:
                 va = VoxelAsset.objects.get(slug=request.data["voxel_slug"])
@@ -289,9 +298,12 @@ class CharacterDetailView(APIView):
             if not va.is_public and va.owner_id != request.user.pk:
                 return Response({"error": "Private voxel asset."}, status=status.HTTP_403_FORBIDDEN)
             ch.voxel_asset = va
+            changed.append("voxel_asset")
         if "accent_color" in request.data and HEX_RE.match(str(request.data["accent_color"])):
             ch.accent_color = str(request.data["accent_color"]).upper()
-        ch.save()
+            changed.append("accent_color")
+        if changed:
+            ch.save(update_fields=[*changed, "updated_at"])
         return Response({"character": serialize_character(ch, viewer=request.user, include_submissions=True)})
 
     def delete(self, request, slug: str):

@@ -68,6 +68,16 @@
               </button>
             </div>
 
+            <form class="field" @submit.prevent="renameCharacter">
+              <label for="character-name">角色名称</label>
+              <div class="rename-row">
+                <input id="character-name" v-model="characterName" class="input" maxlength="64" required />
+                <button class="btn btn-sm" :disabled="busy || !characterName.trim() || characterName.trim() === inspectedChar.name" type="submit">
+                  保存名称
+                </button>
+              </div>
+            </form>
+
             <div class="stage-frame">
               <VoxelAvatarPreview :voxel-data="inspectedCharVoxelData" :height="260" :anim="charPreviewAnim" />
             </div>
@@ -402,6 +412,8 @@ const arenas = ref<any[]>([]);
 const charRightMode = ref<"inspect" | "create">("create");
 const inspectedChar = ref<any>(null);
 const inspectedCharVoxelData = ref<any>(null);
+const characterName = ref("");
+let characterPreviewRequest = 0;
 const charPreviewAnim = ref("idle");
 const swapVoxelSlug = ref("");
 const createVoxelData = ref<any>(null);
@@ -474,10 +486,14 @@ async function loadCreateVoxelData(slug: string) {
 }
 
 async function selectCharacter(c: any) {
+  const request = ++characterPreviewRequest;
   inspectedChar.value = c;
+  characterName.value = c.name;
   charRightMode.value = "inspect";
   swapVoxelSlug.value = c.voxel.slug;
-  inspectedCharVoxelData.value = await fetchVoxelJson(c.voxel.slug);
+  inspectedCharVoxelData.value = null;
+  const voxelData = await fetchVoxelJson(c.voxel.slug);
+  if (request === characterPreviewRequest) inspectedCharVoxelData.value = voxelData;
 }
 
 async function openCreateCharacter() {
@@ -499,6 +515,31 @@ async function applySwapVoxel() {
     });
     notice.value = `已更换「${res.character.name}」的体素外观。`;
     await loadStudio(res.character.slug);
+  } catch (e: any) {
+    errMsg.value = e.message;
+  } finally {
+    busy.value = false;
+  }
+}
+
+async function renameCharacter() {
+  const character = inspectedChar.value;
+  const name = characterName.value.trim();
+  if (!character || !name || name === character.name || busy.value) return;
+  notice.value = "";
+  errMsg.value = "";
+  busy.value = true;
+  try {
+    const result = await apiRequest(`/api/v1/characters/${character.slug}`, {
+      method: "PATCH",
+      body: { name },
+    });
+    myChars.value = myChars.value.map((row) => row.slug === character.slug ? result.character : row);
+    if (inspectedChar.value?.slug === character.slug) {
+      inspectedChar.value = result.character;
+      characterName.value = result.character.name;
+    }
+    notice.value = `角色名称已改为「${result.character.name}」。`;
   } catch (e: any) {
     errMsg.value = e.message;
   } finally {
@@ -740,7 +781,7 @@ async function useForNewCharacter(slug: string) {
   tab.value = "characters";
 }
 
-watch(() => authState.user, () => loadStudio());
+watch(() => authState.user?.id, () => loadStudio());
 onMounted(async () => {
   await loadStudio();
   await loadVoxelExample();
@@ -774,6 +815,20 @@ onMounted(async () => {
   margin-top: 12px;
   display: flex;
   justify-content: flex-start;
+}
+
+.rename-row {
+  display: flex;
+  gap: 8px;
+  margin-bottom: 16px;
+}
+
+.rename-row .input {
+  min-width: 0;
+}
+
+.rename-row .btn {
+  flex-shrink: 0;
 }
 
 .voxel-meta-list {

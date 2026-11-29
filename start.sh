@@ -3,7 +3,7 @@ set -euo pipefail
 
 ROOT="$(cd "$(dirname "$0")" && pwd)"
 
-if ! command -v node >/dev/null 2>&1 && [ -x "$ROOT/.tools/node/bin/node" ]; then
+if ! command -v npm >/dev/null 2>&1 && [ -x "$ROOT/.tools/node/bin/npm" ]; then
   export PATH="$ROOT/.tools/node/bin:$PATH"
 fi
 
@@ -11,8 +11,9 @@ fi
 if [ ! -x "$ROOT/backend/.venv/bin/python" ]; then
   echo "==> Creating Python virtualenv and installing backend dependencies..."
   python3 -m venv "$ROOT/backend/.venv"
-  "$ROOT/backend/.venv/bin/pip" install --upgrade pip >/dev/null
-  "$ROOT/backend/.venv/bin/pip" install -r "$ROOT/backend/requirements.txt"
+fi
+if ! "$ROOT/backend/.venv/bin/python" -c 'import django, rest_framework, corsheaders, dotenv; from PIL import Image' 2>/dev/null; then
+  "$ROOT/backend/.venv/bin/python" -m pip install -r "$ROOT/backend/requirements.txt"
 fi
 
 # 2. Auto-install frontend dependencies if missing
@@ -38,12 +39,8 @@ if [ "${1:-}" = "--dev" ]; then
   cd "$ROOT/frontend"
   npm run dev -- --host 0.0.0.0
 else
-  if [ ! -f "$ROOT/frontend/dist/index.html" ]; then
-    echo "==> Building Vue frontend..."
-    cd "$ROOT/frontend"
-    npm run build
-    cd "$ROOT/backend"
-  fi
+  echo "==> Building Vue frontend..."
+  (cd "$ROOT/frontend" && npm run build)
   echo "==> Voxel AI Arena ready at http://127.0.0.1:8000"
   .venv/bin/python manage.py runserver 0.0.0.0:8000
 fi

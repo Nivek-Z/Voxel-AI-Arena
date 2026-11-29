@@ -657,7 +657,7 @@ def compile_cpp_sources(
             capture_output=True,
             text=True,
             timeout=timeout_sec,
-            env={"PATH": os.environ.get("PATH", "/usr/bin:/bin"), "LANG": "C.UTF-8"},
+            env={"PATH": os.environ.get("PATH", "/usr/bin:/bin"), "LANG": "C.UTF-8", "TMPDIR": tmpdir},
         )
         if proc.returncode != 0:
             err_tail = "\n".join((proc.stderr or proc.stdout or "Compilation failed").splitlines()[-25:])

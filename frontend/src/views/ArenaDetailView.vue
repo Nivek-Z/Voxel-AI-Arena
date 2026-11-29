@@ -145,7 +145,8 @@
             </div>
 
             <div class="col-entity">
-              <span class="color-dot" :style="{ background: row.accent_color || '#3279F9' }"></span>
+              <PlayerAvatar v-if="track === 'player'" :src="row.avatar_url" />
+              <span v-else class="color-dot" :style="{ background: row.accent_color || '#3279F9' }"></span>
               <div class="entity-names">
                 <span class="entity-title">{{ row.name }}</span>
                 <span v-if="track === 'admin' && row.harness_name && !String(row.name || '').includes(row.harness_name)" class="entity-sub">
@@ -195,7 +196,7 @@
         <div class="modal-card shadow-modal">
           <div class="shadow-modal-head">
             <div style="display: flex; align-items: center; gap: 10px; flex-wrap: wrap;">
-              <span class="color-dot" :style="{ background: selectedShadowPlayer.accent_color || '#3279F9' }"></span>
+              <PlayerAvatar :src="selectedShadowPlayer.avatar_url" />
               <h2>{{ selectedShadowPlayer.name }}</h2>
               <span v-if="activeShadowView.shadow_rank" class="pill pill--accent mono num">
                 入赛 #{{ activeShadowView.shadow_rank }} / {{ activeShadowView.shadow_total }}
@@ -234,7 +235,8 @@
                 <td class="mono num" style="font-weight: 500;">{{ s.rank || "—" }}</td>
                 <td>
                   <div class="entity-cell">
-                    <span class="color-dot" :style="{ background: s.accent_color || '#3279F9' }"></span>
+                    <PlayerAvatar v-if="s.is_player" :src="s.avatar_url" :size="24" />
+                    <span v-else class="color-dot" :style="{ background: s.accent_color || '#3279F9' }"></span>
                     <span style="font-weight: 500;">{{ s.name }}</span>
                     <span v-if="s.is_player" class="pill pill--accent">当前玩家</span>
                   </div>
@@ -377,6 +379,7 @@
 import { computed, onBeforeUnmount, onMounted, ref, watch } from "vue";
 import { useRoute, useRouter } from "vue-router";
 import { apiRequest, authState } from "../lib/api";
+import PlayerAvatar from "../components/PlayerAvatar.vue";
 
 const route = useRoute();
 const router = useRouter();
@@ -795,9 +798,12 @@ function copyText(txt: string) {
   navigator.clipboard?.writeText(txt);
 }
 
-watch(() => authState.user, () => {
+watch(() => authState.user?.id, () => {
   loadMyChars();
   loadExistingEvalRuns();
+});
+watch(() => authState.user?.avatar_url, () => {
+  if (track.value === "player" && arena.value) void loadLeaderboard();
 });
 watch(slug, () => {
   briefText.value = "";
