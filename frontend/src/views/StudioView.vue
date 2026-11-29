@@ -366,13 +366,7 @@
         <div class="field" style="margin-top: 20px;">
           <div class="section-head" style="margin-bottom: 8px;">
             <label>{{ submitCodeLabel }}</label>
-            <div style="display: flex; align-items: center; gap: 8px;">
-              <div v-if="selectedSubmitArena?.submission_format === 'polyglot_bot'" class="segmented">
-                <button type="button" :class="{ active: subForm.language === 'python' }" @click="subForm.language = 'python'">Python 3</button>
-                <button type="button" :class="{ active: subForm.language === 'cpp' }" @click="subForm.language = 'cpp'">C++17</button>
-              </div>
-              <button class="btn btn-sm btn-ghost" @click="loadStarterForSubmit">载入官方模板</button>
-            </div>
+            <button class="btn btn-sm btn-ghost" @click="loadStarterForSubmit">载入官方模板</button>
           </div>
           <textarea v-model="subForm.code" class="textarea" style="min-height: 300px;"></textarea>
         </div>
@@ -444,7 +438,6 @@ const charForm = ref({
 const subForm = ref({
   arena_slug: "boomerang",
   character_slug: "",
-  language: "python",
   notes: "",
   code: "",
 });
@@ -457,9 +450,8 @@ const submitCodeLabel = computed(() => {
   const fmt = selectedSubmitArena.value?.submission_format || "python_single_file";
   if (fmt === "json_config") return "JSON 方案配置";
   if (fmt === "file_bundle") return '多文件包 JSON（格式：{"files": {"path": "content"}}）';
-  if (fmt === "cpp_single_file") return "单文件 C++17 源码（服务端自动编译缓存）";
-  if (fmt === "polyglot_bot") return subForm.value.language === "cpp" ? "单文件 C++17 策略源码（自动编译缓存）" : "单文件 Python 3 策略代码";
-  return "单文件 Python 3 策略代码";
+  if (fmt === "python_single_file") return "单文件 Python 3 策略代码";
+  return "单文件策略源码";
 });
 
 const voxelForm = ref({
@@ -661,7 +653,7 @@ async function runDryRun() {
   try {
     dryRunOutput.value = await apiRequest(`/api/v1/arenas/${subForm.value.arena_slug}/dry-run`, {
       method: "POST",
-      body: { code: subForm.value.code, language: subForm.value.language },
+      body: { code: subForm.value.code },
     });
   } catch (e: any) {
     errMsg.value = e.message;
@@ -680,7 +672,6 @@ async function submitBot(jumpAndEval = false) {
       method: "POST",
       body: {
         character_slug: subForm.value.character_slug,
-        language: subForm.value.language,
         code: subForm.value.code,
         notes: subForm.value.notes,
       },

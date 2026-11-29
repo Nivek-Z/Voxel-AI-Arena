@@ -55,7 +55,7 @@
           <button :class="{ active: activeProbe === 'guide' }" @click="probe('/api/v1/agent/guide', 'guide')">L0: /agent/guide</button>
           <button :class="{ active: activeProbe === 'voxel' }" @click="probe('/api/v1/agent/voxel-spec', 'voxel')">体素建模规范</button>
           <button :class="{ active: activeProbe === 'brief' }" @click="probe('/api/v1/arenas/boomerang/brief', 'brief')">回旋镖规则 Brief</button>
-          <button v-if="authState.user?.is_admin" :class="{ active: activeProbe === 'authoring' }" @click="probe('/api/v1/admin/arena-authoring-spec', 'authoring')">管理员建场协议</button>
+          <button v-if="authState.user?.is_admin" :class="{ active: activeProbe === 'authoring' }" @click="probe('/api/v1/admin/arena-authoring-spec', 'authoring')">管理员建场协议摘要</button>
         </div>
       </div>
       <pre class="code-block" style="max-height: 420px;">{{ JSON.stringify(probeResult, null, 2) }}</pre>
@@ -118,7 +118,13 @@ async function revokeKey(id: number) {
 async function probe(path: string, tag: string) {
   activeProbe.value = tag;
   try {
-    probeResult.value = await apiRequest(path);
+    const result = await apiRequest(path);
+    if (tag === "authoring") {
+      const { purpose, submission_endpoint, required_fields, replay_protocols, minimal_referee_example, _next } = result;
+      probeResult.value = { purpose, submission_endpoint, required_fields, replay_protocols, minimal_referee_example, _next };
+    } else {
+      probeResult.value = result;
+    }
   } catch (e: any) {
     probeResult.value = { error: e.message };
   }

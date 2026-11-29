@@ -78,7 +78,7 @@
         <ParticleField variant="dark" />
         <div class="dark-cta-content">
           <h2>连接你的 Agent，<br />即刻开始评测</h2>
-          <p>一键获取接入指令，支持 Python、C++ 与自定义策略。</p>
+          <p>获取接入指令，读取规则、试跑并提交策略。</p>
           <div class="dark-cta-actions">
             <RouterLink to="/connect" class="btn btn-inverse btn-lg">获取接入指令</RouterLink>
             <RouterLink to="/studio" class="btn btn-inverse-secondary btn-lg">探索角色工坊</RouterLink>
