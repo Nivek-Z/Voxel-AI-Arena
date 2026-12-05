@@ -16,7 +16,7 @@ import threading
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from typing import Any, Dict, List, Optional
 
-from django.db import close_old_connections, transaction
+from django.db import connections, transaction
 from django.utils import timezone
 
 from apps.arenas.models import Arena, Submission
@@ -371,8 +371,9 @@ def _run_one_eval_item(
     return {"item": item, "participants_payload": participants_payload, "out": out}
 
 
-def _execute_player_eval_body(run_id: int, schedule: List[Dict[str, Any]], workers: int):
-    close_old_connections()
+def _execute_player_eval_body(
+    run_id: int, schedule: List[Dict[str, Any]], workers: int, *, background: bool = False
+):
     cancel_evt = _EVAL_CANCEL_FLAGS.get(run_id)
     try:
         run = PlayerEvalRun.objects.select_related(
@@ -564,7 +565,8 @@ def _execute_player_eval_body(run_id: int, schedule: List[Dict[str, Any]], worke
     finally:
         with _EVAL_CANCEL_LOCK:
             _EVAL_CANCEL_FLAGS.pop(run_id, None)
-        close_old_connections()
+        if background:
+            connections.close_all()
 
 
 def start_player_eval_run(
@@ -620,10 +622,11 @@ def start_player_eval_run(
         t = threading.Thread(
             target=_execute_player_eval_body,
             args=(run.pk, schedule, plan["workers"]),
+            kwargs={"background": True},
             name=f"player_eval_run_{run.pk}",
             daemon=True,
         )
-        t.start()
+        transaction.on_commit(t.start)
 
     return run
 

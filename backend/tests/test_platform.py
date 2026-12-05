@@ -1,3 +1,4 @@
+import os
 import textwrap
 import pytest
 from django.core.management import call_command
@@ -1140,20 +1141,27 @@ def test_hybrid_bundle_native_broker_relative_scoring_permuted_ffa_and_compiler_
     )
     assert res_kw["ok"] is True and res_kw["stdout"].strip() == "77"
 
-    # Native engine header with colliding name (Math/Math.h), Doxygen comment mentioning system(),
-    # and dead Windows / RISC-V #ifdef branches (just like JoltPhysics!)
+    # A native engine header with a colliding name and a comment mentioning system().
     math_h = textwrap.dedent(
         r"""
         #pragma once
         /// Coordinate system (world space) helper comment that must NOT trigger false positives!
-        #ifdef _WIN32
-        #include <windows.h>
-        #elif defined(JPH_CPU_RISCV)
-        static inline float rsqrt_fake(float x) { asm("nop"); return x; }
-        #endif
         inline int scale_det(int v) { return v * MY_DET_SCALE; }
         """
     ).strip()
+    if os.name != "nt":
+        # These platform branches are inactive on POSIX. The Windows sandbox
+        # must still reject the Windows API in an active branch.
+        math_h += textwrap.dedent(
+            r"""
+
+            #ifdef _WIN32
+            #include <windows.h>
+            #elif defined(JPH_CPU_RISCV)
+            static inline float rsqrt_fake(float x) { asm("nop"); return x; }
+            #endif
+            """
+        )
 
     # Pure sandboxed C++ engine using platform-brokered @@BOT_SEND / @@BOT_REQ_ALL protocol!
     broker_engine_cpp = textwrap.dedent(
@@ -1634,3 +1642,95 @@ class ArenaReferee:
     assert r_val_good.status_code == 200
     assert r_val_good.data["passed"] is True, r_val_good.data["report"]
 
+
+def test_versioned_practice_batch_and_public_kit(seeded_env):
+    from io import BytesIO
+    from zipfile import ZipFile
+
+    from apps.arenas.models import Arena
+    from engine.practice import validate_practice_assets
+
+    version = Arena.objects.get(slug="boomerang").active_version
+    version.manifest = {
+        **version.manifest,
+        "practice": {"public_files": ["README.md"], "public_only": True, "seeds": [101, 202]},
+    }
+    version.package_files = {"README.md": "explanation", "secret/stonecircle.txt": "hidden terrain"}
+    assert validate_practice_assets(version.manifest, version.package_files) == []
+    bad_manifest = {**version.manifest, "practice": {"public_files": ["C:/escape.txt"]}}
+    assert validate_practice_assets(bad_manifest, version.package_files)
+    version.save(update_fields=["manifest", "package_files"])
+
+    admin = _client(seeded_env["admin_key"])
+    slot = admin.post(
+        "/api/v1/admin/arenas/boomerang/benchmark-slots",
+        {"model_name": "Practice Test", "harness_name": "Test", "voxel_slug": "gemini", "prompt_version": "v1"},
+        format="json",
+    )
+    assert slot.status_code == 201
+    assert "recommended_cases" in slot.data["prompt"]
+    agent = _client(slot.data["ticket_token"])
+    info = agent.get("/api/v1/benchmark-ticket").data["practice"]
+    assert set(info["modes"][0]["map_names"]) == {"twinlakes", "yinyang"}
+    assert {(row["seed"], row["seat"]) for row in info["recommended_cases"]} == {
+        (101, 0), (101, 1), (202, 0), (202, 1)
+    }
+
+    anonymous = _client()
+    assert anonymous.get(info["kit_url"]).status_code == 401
+    for client, url in ((agent, info["kit_url"]), (anonymous, "/api/v1/arenas/boomerang/practice-kit.zip")):
+        response = client.get(url)
+        assert response.status_code == 200
+        with ZipFile(BytesIO(response.content)) as kit:
+            assert kit.namelist() == ["README.md"]
+            assert kit.read("README.md") == b"explanation"
+
+    before = Match.objects.count()
+    for client, url in ((agent, "/api/v1/benchmark-ticket/dry-run"),
+                        (_client(seeded_env["alice_key"]), "/api/v1/arenas/boomerang/dry-run")):
+        hidden = {"code": BOOMERANG_STARTER_BOT, "map_name": "stonecircle"}
+        assert client.post(url, hidden, format="json").status_code == 400
+        assert client.post(url, {"code": BOOMERANG_STARTER_BOT, "cases": [{}] * 17}, format="json").status_code == 400
+
+    cases = [
+        {"map_name": "twinlakes", "seed": 101, "seat": 0},
+        {"map_name": "yinyang", "seed": 202, "seat": 1, "opponent": info["opponents"][0]},
+    ]
+    result = agent.post("/api/v1/benchmark-ticket/dry-run", {"code": BOOMERANG_STARTER_BOT, "cases": cases}, format="json")
+    assert result.status_code == 200
+    assert result.data["passed"] and result.data["matches"] == 2
+    assert [(row["map_name"], row["seed"], row["your_seat"]) for row in result.data["cases"]] == [
+        ("twinlakes", 101, 0), ("yinyang", 202, 1),
+    ]
+    assert Match.objects.count() == before
+    assert agent.get("/api/v1/benchmark-ticket").status_code == 200
+
+
+def test_sandbox_bot_transport_drains_stderr_and_times_out_blocked_stdin():
+    from engine.sandbox import BotProcess
+
+    noisy = BotProcess(
+        'import sys\n'
+        'sys.stdin.readline()\n'
+        'sys.stderr.write("debug\\n" * 20000 + "end of log\\n")\n'
+        'sys.stderr.flush()\n'
+        'print("0 0 0 0 0 0", flush=True)\n',
+        first_step_timeout_ms=4000,
+    )
+    try:
+        assert noisy.start()
+        assert noisy.send("begin\n")
+        assert noisy.read_line() == ("0 0 0 0 0 0", False)
+        assert noisy.stderr_tail[-1] == "end of log"
+        assert len(noisy.stderr_tail) <= 10
+    finally:
+        noisy.close()
+
+    stalled = BotProcess("import time\ntime.sleep(20)\n", first_step_timeout_ms=250)
+    try:
+        assert stalled.start()
+        assert not stalled.send("x" * 131072)
+        assert stalled.crashed and stalled.timeouts == 1
+        assert "stopped reading stdin" in stalled.error_reason
+    finally:
+        stalled.close()

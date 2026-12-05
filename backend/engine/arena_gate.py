@@ -7,6 +7,7 @@ Supports Python/C++ bots, multi-file bundles, native C++ simulation engines, and
 import hashlib
 from typing import Any, Dict, List, Tuple
 
+from .practice import validate_practice_assets
 from .replay_schema import validate_replay_document
 from .runner import REFEREE_ALLOWED_IMPORTS, run_arena_match, save_replay_gz
 from .sandbox import (
@@ -113,6 +114,9 @@ def validate_arena_version(version) -> Tuple[bool, Dict[str, Any], str]:
     # 1. Manifest check
     manifest_errors = validate_manifest(version.manifest)
     record("manifest_schema", len(manifest_errors) == 0, manifest_errors or "Manifest valid")
+    if not manifest_errors and "practice" in version.manifest:
+        practice_errors = validate_practice_assets(version.manifest, version.package_files or {})
+        record("public_practice_assets", not practice_errors, practice_errors or "Practice files and scenario are valid.")
 
     # 2. Brief & starter presence
     record(
@@ -150,8 +154,7 @@ def validate_arena_version(version) -> Tuple[bool, Dict[str, Any], str]:
         record("smoke_bots_security", False, "smoke_bots must be a JSON object mapping {bot_name: code_or_bundle}")
         return False, {"passed": False, "checks": checks}, ""
     explicit_smoke_bots = bool(smoke_bots)
-    if not smoke_bots:
-        smoke_bots = {"starter_a": version.starter_code, "starter_b": version.starter_code}
+    smoke_bots = version.ordered_smoke_bots() or {"starter_a": version.starter_code, "starter_b": version.starter_code}
 
     bot_items = list(smoke_bots.items())
     smoke_errs = []

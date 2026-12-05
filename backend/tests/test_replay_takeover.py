@@ -36,7 +36,17 @@ def arenas(db, settings, tmp_path):
 
 
 def original_match(slug, mode, map_name, seats):
-    arena = Arena.objects.get(slug=slug)
+    if slug == "boomerang-reference":
+        base = Arena.objects.get(slug="boomerang").active_version
+        arena = Arena.objects.create(slug=slug, name="回旋镖 · 原版参照", status=Arena.STATUS_PUBLISHED)
+        arena.active_version = ArenaVersion.objects.create(
+            arena=arena, status=ArenaVersion.STATUS_PUBLISHED,
+            manifest={**base.manifest, "slug": slug}, starter_code=base.starter_code,
+            builtin_referee_path=base.builtin_referee_path,
+        )
+        arena.save(update_fields=["active_version"])
+    else:
+        arena = Arena.objects.get(slug=slug)
     if slug == "pixel-snake":
         # Existing installs can publish a newer version through the admin UI.
         arena.is_builtin = False
@@ -67,6 +77,7 @@ def original_match(slug, mode, map_name, seats):
     ("pixel-snake", "ffa4", "board", 4, 2),
     ("boomerang", "duel", "twinlakes", 2, 1),
     ("boomerang", "ffa4", "twinlakes", 4, 3),
+    ("boomerang-reference", "duel", "twinlakes", 2, 0),
 ])
 def test_takeover_reuses_seats_and_does_not_rank(arenas, slug, mode, map_name, seats, chosen):
     original = original_match(slug, mode, map_name, seats)
@@ -76,6 +87,7 @@ def test_takeover_reuses_seats_and_does_not_rank(arenas, slug, mode, map_name, s
     open_url = f"/api/v1/matches/{original.pk}/takeover"
     source = client.get(source_url).data
     assert [entry["seat"] for entry in source["takeover"]["seats"]] == list(range(seats))
+    assert source["takeover"].get("aim_mode") == ("pointer" if slug == "boomerang-reference" else None)
     assert APIClient().post(open_url, {"seat": chosen}, format="json").status_code in (401, 403)
     _, token = APIKey.issue(User.objects.get(username="alice"), "Test agent")
     agent = APIClient(HTTP_AUTHORIZATION=f"Bearer {token}")
@@ -83,7 +95,7 @@ def test_takeover_reuses_seats_and_does_not_rank(arenas, slug, mode, map_name, s
     assert client.post(open_url, {}, format="json").status_code == 400
 
     payload = {"seat": chosen}
-    if slug == "boomerang":
+    if slug != "pixel-snake":
         character = AICharacter.objects.create(
             name="My avatar", slug="my-avatar", owner=User.objects.get(username="alice"),
             voxel_asset=VoxelAsset.objects.get(slug="sol"),
@@ -116,7 +128,11 @@ def test_takeover_reuses_seats_and_does_not_rank(arenas, slug, mode, map_name, s
     else:
         assert session["actors_meta"][chosen]["voxel_slug"] == "sol"
         assert "sol" in session["voxel_models"]
-        action = {"x": 1000, "y": 0, "action": 0, "aim_x": 1000, "aim_y": 0}
+        if slug == "boomerang-reference":
+            # Walk to the right while throwing toward the bottom of the map.
+            action = {"x": 1000, "y": 0, "action": 1, "aim_x": 0, "aim_y": 1000}
+        else:
+            action = {"x": 1000, "y": 0, "action": 0, "aim_x": 1000, "aim_y": 0}
     step = {"step": 0, "input": action}
     response = client.post(session_url, step, format="json")
     assert response.status_code == 200, response.data
@@ -133,9 +149,18 @@ def test_takeover_reuses_seats_and_does_not_rank(arenas, slug, mode, map_name, s
         assert player_after["x"] > player_before["x"]
     assert client.post(session_url, step, format="json").data == response.data
 
+    if slug == "boomerang-reference":
+        action = {"x": 0, "y": 0, "action": 0, "aim_x": 1000, "aim_y": 0}
     while not response.data["done"]:
         response = client.post(session_url, {"step": response.data["step"], "input": action}, format="json")
         assert response.status_code == 200, response.data
+    if slug == "boomerang-reference":
+        final_frame = response.data["frame"]
+        dart = next(prop for prop in final_frame["props"] if prop["id"] == f"dart_{chosen}")
+        player = next(actor for actor in final_frame["actors"] if actor["seat"] == chosen)
+        assert dart["trail"]
+        assert abs(dart["x"] - player["x"]) < 0.3
+        assert dart["z"] > player["z"] + 0.4
     assert len(response.data["result"]["ranks"]) == seats
     assert client.delete(session_url).status_code == 404
     assert Match.objects.count() == match_count

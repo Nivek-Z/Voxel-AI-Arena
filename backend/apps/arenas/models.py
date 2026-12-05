@@ -64,6 +64,7 @@ class ArenaVersion(models.Model):
     package_files = models.JSONField(default=dict, blank=True)  # {rel_path: text_content} for C++ engine sources, SDK headers, workloads, viewer.html
     compiled_engine_dir = models.CharField(max_length=255, blank=True)
     smoke_bots = models.JSONField(default=dict)  # {name: code_or_bundle}
+    smoke_bot_order = models.JSONField(default=list, editable=False)
     validation_report = models.JSONField(default=dict)
     sample_replay_path = models.CharField(max_length=255, blank=True)
     sample_replays = models.JSONField(default=dict, blank=True)  # {mode_key: rel_replay_path} for multi-mode preview!
@@ -76,6 +77,20 @@ class ArenaVersion(models.Model):
     class Meta:
         unique_together = [("arena", "version_number")]
         ordering = ["-version_number"]
+
+    def save(self, *args, **kwargs):
+        update_fields = kwargs.get("update_fields")
+        if self._state.adding or (update_fields is not None and "smoke_bots" in update_fields):
+            self.smoke_bot_order = list(self.smoke_bots) if isinstance(self.smoke_bots, dict) else []
+            if update_fields is not None:
+                kwargs["update_fields"] = set(update_fields) | {"smoke_bot_order"}
+        super().save(*args, **kwargs)
+
+    def ordered_smoke_bots(self):
+        bots = self.smoke_bots or {}
+        ordered = {name: bots[name] for name in self.smoke_bot_order if name in bots}
+        ordered.update(bots)
+        return ordered
 
     def get_mode(self, mode_key: str):
         for m in self.manifest.get("modes", []):

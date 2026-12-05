@@ -41,6 +41,7 @@
           </select>
 
           <div style="display: flex; gap: 8px; flex-wrap: wrap;">
+            <a v-if="tournamentSchema?.practice_kit_url" class="btn" :href="tournamentSchema.practice_kit_url">下载选手包</a>
             <button class="btn" @click="showManualModal = true">手动提交</button>
             <button class="btn" @click="showSlotModal = true">发评测券</button>
             <button
@@ -263,9 +264,9 @@
           <!-- Parallel Workers & Live Dry-Schedule Preview -->
           <div class="plan-footer">
             <div class="field" style="width: 160px;">
-              <label>后端并行进程数</label>
+              <label>同时进行的对局</label>
               <select v-model.number="tourForm.workers" class="select" @change="refreshTournamentPlan">
-                <option v-for="w in [1, 2, 3, 4, 6]" :key="w" :value="w">{{ w }} 路并行</option>
+                <option v-for="w in tournamentWorkerOptions" :key="w" :value="w">{{ w }} 路并行</option>
               </select>
             </div>
 
@@ -470,17 +471,22 @@
 
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, ref, watch } from "vue";
+import { useRoute } from "vue-router";
 import { apiRequest, authState } from "../lib/api";
 
 const tab = ref<"benchmarks" | "drafts">("benchmarks");
 const arenas = ref<any[]>([]);
 const voxels = ref<any[]>([]);
-const selectedArena = ref("boomerang");
+const route = useRoute();
+const selectedArena = ref(typeof route.query.arena === "string" ? route.query.arena : "boomerang");
 const benchEntries = ref<any[]>([]);
 const versions = ref<any[]>([]);
 
 // Dynamic Tournament Schema, Planner & Live Async Run
 const tournamentSchema = ref<any>(null);
+const tournamentWorkerOptions = computed(() =>
+  Array.from({ length: tournamentSchema.value?.max_workers ?? 6 }, (_, index) => index + 1)
+);
 const recentRuns = ref<any[]>([]);
 const activeRun = ref<any>(null);
 const showTournamentModal = ref(false);
@@ -775,7 +781,9 @@ async function loadAll() {
   arenas.value = aRes.arenas || [];
   versions.value = dRes.versions || [];
   voxels.value = vRes.voxels || [];
-  if (arenas.value.length && !selectedArena.value) selectedArena.value = arenas.value[0].slug;
+  if (arenas.value.length && !arenas.value.some(a => a.slug === selectedArena.value)) {
+    selectedArena.value = arenas.value[0].slug;
+  }
   await loadBenchmarks();
   if (!benchForm.value.code && selectedArena.value) {
     const st = await apiRequest(`/api/v1/arenas/${selectedArena.value}/starter`);

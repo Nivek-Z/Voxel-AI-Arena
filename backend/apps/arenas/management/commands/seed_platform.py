@@ -144,8 +144,9 @@ class Command(BaseCommand):
             ver.save(update_fields=["validation_report", "sample_replay_path"])
             self.stdout.write(f"Boomerang self-gate validation passed={ok}")
 
-        arena.active_version = ver
-        arena.save(update_fields=["active_version"])
+        if arena.active_version_id is None:
+            arena.active_version = ver
+            arena.save(update_fields=["active_version"])
 
         # 3.5. Import any bundled file-based arenas under builtin_assets/arenas/<slug>/ (empty leaderboards!)
         arenas_dir = Path(settings.BUILTIN_ASSETS_DIR) / "arenas"

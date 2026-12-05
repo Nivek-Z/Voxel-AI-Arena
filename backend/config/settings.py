@@ -1,4 +1,5 @@
 import os
+import sys
 from pathlib import Path
 
 from dotenv import load_dotenv
@@ -61,8 +62,14 @@ WSGI_APPLICATION = "config.wsgi.application"
 
 DATABASES = {
     "default": {
-        "ENGINE": "django.db.backends.sqlite3",
-        "NAME": os.environ.get("SQLITE_PATH", str(BASE_DIR / "db.sqlite3")),
+        "ENGINE": "django.db.backends.mysql",
+        "NAME": os.environ.get("MYSQL_DATABASE", "voxel_ai_arena"),
+        "USER": os.environ.get("MYSQL_USER", "voxel_arena"),
+        "PASSWORD": os.environ.get("MYSQL_PASSWORD", ""),
+        "HOST": os.environ.get("MYSQL_HOST", "127.0.0.1"),
+        "PORT": os.environ.get("MYSQL_PORT", "3306"),
+        "OPTIONS": {"charset": "utf8mb4"},
+        "TEST": {"CHARSET": "utf8mb4", "COLLATION": "utf8mb4_0900_as_cs"},
     }
 }
 
@@ -124,6 +131,6 @@ REST_FRAMEWORK = {
 
 # Sandbox execution configuration
 SANDBOX_BACKEND = os.environ.get("SANDBOX_BACKEND", "subprocess")  # subprocess | docker
-SANDBOX_PYTHON = os.environ.get("SANDBOX_PYTHON", str(BASE_DIR / ".venv" / "bin" / "python"))
+SANDBOX_PYTHON = os.environ.get("SANDBOX_PYTHON", sys.executable)
 SANDBOX_CXX = os.environ.get("SANDBOX_CXX", "")
 SANDBOX_DOCKER_IMAGE = os.environ.get("SANDBOX_DOCKER_IMAGE", "python:3.11-alpine")

@@ -40,6 +40,7 @@ from apps.arenas.views import (
     ArenaDetailView,
     ArenaDryRunView,
     ArenaListView,
+    ArenaPracticeKitView,
     ArenaStarterView,
     SubmissionListCreateView,
 )
@@ -61,6 +62,7 @@ from apps.matches.ticket_views import (
     AdminTournamentRunDetailView,
     BenchmarkTicketDryRunView,
     BenchmarkTicketInfoView,
+    BenchmarkTicketPracticeKitView,
     BenchmarkTicketSubmitView,
 )
 from apps.matches.views import (
@@ -197,6 +199,7 @@ urlpatterns = [
     path("api/v1/arenas/<slug:slug>", ArenaDetailView.as_view()),
     path("api/v1/arenas/<slug:slug>/brief", ArenaBriefView.as_view()),
     path("api/v1/arenas/<slug:slug>/starter", ArenaStarterView.as_view()),
+    path("api/v1/arenas/<slug:slug>/practice-kit.zip", ArenaPracticeKitView.as_view()),
     path("api/v1/arenas/<slug:slug>/dry-run", ArenaDryRunView.as_view()),
     path("api/v1/arenas/<slug:slug>/submissions", SubmissionListCreateView.as_view()),
     # Leaderboards, Player Anchor Evaluation, Challenges, Replays
@@ -214,6 +217,7 @@ urlpatterns = [
     path("api/v1/replay-takeovers/<uuid:session_id>", ReplayTakeoverView.as_view()),
     # Least-privilege Admin Benchmark Tickets (for external tested AI)
     path("api/v1/benchmark-ticket", BenchmarkTicketInfoView.as_view()),
+    path("api/v1/benchmark-ticket/practice-kit.zip", BenchmarkTicketPracticeKitView.as_view()),
     path("api/v1/benchmark-ticket/dry-run", BenchmarkTicketDryRunView.as_view()),
     path("api/v1/benchmark-ticket/submit", BenchmarkTicketSubmitView.as_view()),
     # Admin: AI Arena Authoring Gate & Benchmark Suite Management

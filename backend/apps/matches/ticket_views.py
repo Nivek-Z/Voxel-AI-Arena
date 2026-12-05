@@ -18,6 +18,7 @@ from rest_framework.views import APIView
 
 from apps.accounts.auth import IsAdminUserOrKey
 from apps.arenas.models import Arena
+from apps.arenas.views import practice_kit_response
 from apps.characters.models import VoxelAsset
 from apps.matches.models import BenchmarkEntry, LeaderboardSnapshot, TournamentRun
 from apps.matches.services import (
@@ -31,6 +32,14 @@ from apps.matches.tournament import (
     plan_benchmark_tournament,
     serialize_tournament_run,
     start_benchmark_tournament,
+)
+from engine.practice import (
+    PracticeBusy,
+    parse_practice_case,
+    practice_info,
+    practice_result,
+    run_practice_batch,
+    run_practice_case,
 )
 from engine.runner import run_arena_match
 from engine.sandbox import validate_submission_artifact
@@ -71,6 +80,13 @@ def build_ticket_prompt(base_url: str, entry: BenchmarkEntry, raw_ticket: str) -
         if entry.allow_custom_voxel
         else ""
     )
+    practice_step = (
+        f"   下载本次版本的选手包：GET {base}/api/v1/benchmark-ticket/practice-kit.zip\n"
+        "   在第 1 步返回的 practice 中可见公开地图、陪练和 recommended_cases。"
+        "将 cases 列表与源码一起 POST 到 dry-run，可一次测试多地图、多种子和不同座位。\n"
+        if "practice" in entry.arena_version.manifest
+        else ""
+    )
     sub_fmt = (entry.arena_version.manifest or {}).get("submission_format", "python_single_file")
     fmt_desc = {
         "python_single_file": "单文件 Python 3 策略",
@@ -91,6 +107,8 @@ def build_ticket_prompt(base_url: str, entry: BenchmarkEntry, raw_ticket: str) -
         f"3. 按规则编写高质量 {fmt_desc}，并反复调用沙箱试跑调试至零崩溃、零超时：\n"
         f"   POST {base}/api/v1/benchmark-ticket/dry-run\n"
         f'   Body: {{"code": "<源码或JSON>", "mode_key": "{entry.arena_version.default_mode_key()}"}}\n'
+        "   可附带 map_name（取所选模式在 brief 中列出的地图或场景 key）和整数 seed。省略时使用该模式的第一张图和种子 101。请换地图与种子试跑。\n"
+        f"{practice_step}"
         f"4. 确认策略就绪后，提交最终答案（提交成功后评测券自动核销，进入已交卷待统一开赛状态）：\n"
         f"   POST {base}/api/v1/benchmark-ticket/submit\n"
         f'   Body: {{"code": "<最终源码或JSON>", "notes": "<简短策略说明>"}}{voxel_step}\n'
@@ -256,6 +274,7 @@ class BenchmarkTicketInfoView(APIView):
         return Response(
             {
                 "ticket_status": "active",
+                "practice": practice_info(ver, "/api/v1/benchmark-ticket/practice-kit.zip"),
                 "slot_id": entry.pk,
                 "arena": {
                     "slug": entry.arena.slug,
@@ -271,7 +290,7 @@ class BenchmarkTicketInfoView(APIView):
                 "workflow": [
                     f"1. Read rules: GET /api/v1/arenas/{entry.arena.slug}/brief",
                     f"2. Read starter template: GET /api/v1/arenas/{entry.arena.slug}/starter",
-                    "3. Debug safely (unlimited calls): POST /api/v1/benchmark-ticket/dry-run",
+                    "3. Debug safely: POST /api/v1/benchmark-ticket/dry-run with optional map_name and seed",
                     "4. Final single-use submission: POST /api/v1/benchmark-ticket/submit",
                 ],
                 "_next": {
@@ -283,6 +302,16 @@ class BenchmarkTicketInfoView(APIView):
                 },
             }
         )
+
+
+class BenchmarkTicketPracticeKitView(APIView):
+    permission_classes = [permissions.AllowAny]
+
+    def get(self, request):
+        entry, err = resolve_benchmark_ticket(request)
+        if err:
+            return Response({"error": err}, status=status.HTTP_401_UNAUTHORIZED)
+        return practice_kit_response(entry.arena_version)
 
 
 class BenchmarkTicketDryRunView(APIView):
@@ -306,53 +335,25 @@ class BenchmarkTicketDryRunView(APIView):
         if not ok:
             return Response({"passed": False, "stage": "static_validation", "errors": errs}, status=status.HTTP_400_BAD_REQUEST)
 
-        pc = int(mode_cfg["player_count"])
-        maps = [s["key"] for s in normalize_mode_scenarios(mode_cfg)]
-        map_name = request.data.get("map_name") if request.data.get("map_name") in maps else maps[0]
-        seed = int(request.data.get("seed", 101))
-        smoke_items = list((ver.smoke_bots or {}).items()) or [("baseline", ver.starter_code)]
+        candidate = {
+            "name": "Candidate (DryRun)", "code": norm_code, "language": resolved_lang,
+            "voxel_slug": entry.voxel_asset.slug, "color": entry.accent_color,
+        }
+        try:
+            if "cases" in request.data:
+                return Response(run_practice_batch(ver, candidate, request.data))
+            case = parse_practice_case(ver, request.data, legacy=True)
+        except PracticeBusy as exc:
+            return Response({"error": str(exc)}, status=status.HTTP_429_TOO_MANY_REQUESTS)
+        except ValueError as exc:
+            return Response({"error": str(exc)}, status=status.HTTP_400_BAD_REQUEST)
 
-        participants = [
-            {
-                "seat": 0,
-                "name": "Candidate (DryRun)",
-                "code": norm_code,
-                "language": resolved_lang,
-                "voxel_slug": entry.voxel_asset.slug,
-                "color": entry.accent_color,
-            }
-        ]
-        opp_voxels = ["opus", "gemini", "qwen", "kimi", "grok", "sol", "fable"]
-        opp_colors = ["#E11D48", "#16A34A", "#D97706", "#7C3AED", "#0891B2", "#DB2777", "#4F46E5"]
-        for s in range(1, pc):
-            bn, bc = smoke_items[(s - 1) % len(smoke_items)]
-            _, _, norm_b, lang_b = validate_submission_artifact(bc, manifest=ver.manifest)
-            participants.append({"seat": s, "name": f"Baseline:{bn}", "code": norm_b or bc, "language": lang_b, "voxel_slug": opp_voxels[(s - 1) % len(opp_voxels)], "color": opp_colors[(s - 1) % len(opp_colors)]})
-
-        out = run_arena_match(
-            manifest=ver.manifest,
-            mode_key=mode_key,
-            map_name=map_name,
-            seed=seed,
-            participants=participants,
-            builtin_referee_path=ver.builtin_referee_path,
-            referee_code=ver.referee_code,
-            package_files=ver.package_files or {},
-            compiled_engine_path=ver.compiled_engine_dir or "",
-            record_replay=False,
-        )
-        my_diag = out["diagnostics"][0]
+        out = run_practice_case(ver, candidate, case)
+        row = practice_result(case, out)
         return Response(
             {
-                "passed": not my_diag["crashed"],
-                "mode_key": mode_key,
-                "map_name": map_name,
-                "seed": seed,
-                "elapsed_ms": out["elapsed_ms"],
-                "your_rank": out["result"]["ranks"][0] if out["result"].get("ranks") else None,
-                "your_score": out["result"]["scores"][0] if out["result"].get("scores") else None,
-                "summary": out["result"].get("summary", ""),
-                "diagnostics": my_diag,
+                **row,
+                "passed": not row["diagnostics"]["crashed"],
                 "_next": {"submit_when_ready": "POST /api/v1/benchmark-ticket/submit"},
             }
         )
@@ -410,7 +411,7 @@ class BenchmarkTicketSubmitView(APIView):
         first_mode = ver.manifest["modes"][0]
         pc = int(first_mode["player_count"])
         map_name = normalize_mode_scenarios(first_mode)[0]["key"]
-        smoke_items = list((ver.smoke_bots or {}).items()) or [("baseline", ver.starter_code)]
+        smoke_items = list(ver.ordered_smoke_bots().items()) or [("baseline", ver.starter_code)]
         parts = [
             {
                 "seat": 0,

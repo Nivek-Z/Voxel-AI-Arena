@@ -12,7 +12,7 @@ if [ ! -x "$ROOT/backend/.venv/bin/python" ]; then
   echo "==> Creating Python virtualenv and installing backend dependencies..."
   python3 -m venv "$ROOT/backend/.venv"
 fi
-if ! "$ROOT/backend/.venv/bin/python" -c 'import django, rest_framework, corsheaders, dotenv; from PIL import Image' 2>/dev/null; then
+if ! "$ROOT/backend/.venv/bin/python" -c 'import django, rest_framework, corsheaders, dotenv, MySQLdb; from PIL import Image' 2>/dev/null; then
   "$ROOT/backend/.venv/bin/python" -m pip install -r "$ROOT/backend/requirements.txt"
 fi
 

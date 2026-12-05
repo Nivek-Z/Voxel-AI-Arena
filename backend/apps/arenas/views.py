@@ -1,4 +1,5 @@
 from django.db import transaction
+from django.http import HttpResponse
 from rest_framework import permissions, status
 from rest_framework.response import Response
 from rest_framework.views import APIView
@@ -8,6 +9,15 @@ from apps.matches.models import BenchmarkEntry, LeaderboardSnapshot, Match
 from apps.matches.player_eval import cancel_active_evals_for_character
 from apps.matches.services import recompute_leaderboard
 from apps.matches.tournament import normalize_mode_scenarios
+from engine.practice import (
+    PracticeBusy,
+    build_practice_zip,
+    parse_practice_case,
+    practice_info,
+    practice_result,
+    run_practice_batch,
+    run_practice_case,
+)
 from engine.runner import run_arena_match, save_replay_gz
 from engine.sandbox import validate_submission_artifact
 
@@ -121,6 +131,7 @@ class ArenaBriefView(APIView):
                 "limits": ver.manifest.get("limits", {}),
                 "modes": ver.manifest.get("modes", []),
                 "brief_md": ver.brief_md,
+                "practice": practice_info(ver, f"/api/v1/arenas/{slug}/practice-kit.zip"),
                 "_next": {
                     "fetch_starter_template": f"GET /api/v1/arenas/{slug}/starter",
                     "test_without_ranking": f"POST /api/v1/arenas/{slug}/dry-run",
@@ -146,12 +157,32 @@ class ArenaStarterView(APIView):
                 "version_number": ver.version_number,
                 "submission_format": ver.manifest.get("submission_format", "python_single_file"),
                 "starter_code": ver.starter_code,
+                "practice": practice_info(ver, f"/api/v1/arenas/{slug}/practice-kit.zip"),
                 "_next": {
-                    "dry_run_test": f"POST /api/v1/arenas/{slug}/dry-run with {{code, mode_key?}}",
+                    "dry_run_test": f"POST /api/v1/arenas/{slug}/dry-run with {{code, mode_key?, map_name?, seed?, cases?}}",
                     "submit": f"POST /api/v1/arenas/{slug}/submissions with {{character_slug, code}}",
                 },
             }
         )
+
+
+def practice_kit_response(version):
+    package = build_practice_zip(version)
+    if package is None:
+        return Response({"error": "No public practice kit for this arena version."}, status=status.HTTP_404_NOT_FOUND)
+    response = HttpResponse(package, content_type="application/zip")
+    response["Content-Disposition"] = f'attachment; filename="{version.arena.slug}-v{version.version_number}-practice.zip"'
+    return response
+
+
+class ArenaPracticeKitView(APIView):
+    permission_classes = [permissions.AllowAny]
+
+    def get(self, request, slug: str):
+        arena = Arena.objects.select_related("active_version").filter(slug=slug, status=Arena.STATUS_PUBLISHED).first()
+        if not arena or not arena.active_version:
+            return Response({"error": "Arena not found."}, status=status.HTTP_404_NOT_FOUND)
+        return practice_kit_response(arena.active_version)
 
 
 class ArenaDryRunView(APIView):
@@ -178,71 +209,27 @@ class ArenaDryRunView(APIView):
         if not ok:
             return Response({"passed": False, "stage": "static_validation", "errors": errs}, status=status.HTTP_400_BAD_REQUEST)
 
-        pc = int(mode_cfg["player_count"])
-        maps = [s["key"] for s in normalize_mode_scenarios(mode_cfg)]
-        map_name = request.data.get("map_name") if request.data.get("map_name") in maps else maps[0]
-        seed = int(request.data.get("seed", 101))
+        candidate = {
+            "name": "YourBot (DryRun)", "code": norm_code, "language": resolved_lang,
+            "voxel_slug": request.data.get("voxel_slug") or "deepseek", "color": "#0F62FE",
+        }
+        try:
+            if "cases" in request.data:
+                return Response(run_practice_batch(ver, candidate, request.data))
+            case = parse_practice_case(ver, request.data, legacy=True)
+        except PracticeBusy as exc:
+            return Response({"error": str(exc)}, status=status.HTTP_429_TOO_MANY_REQUESTS)
+        except ValueError as exc:
+            return Response({"error": str(exc)}, status=status.HTTP_400_BAD_REQUEST)
 
-        smoke_items = list((ver.smoke_bots or {}).items()) or [("baseline", ver.starter_code)]
-        voxel_slug = request.data.get("voxel_slug") or "deepseek"
-
-        participants = [
-            {
-                "seat": 0,
-                "name": "YourBot (DryRun)",
-                "code": norm_code,
-                "language": resolved_lang,
-                "voxel_slug": voxel_slug,
-                "color": "#0F62FE",
-            }
-        ]
-        opp_voxels = ["opus", "gemini", "qwen", "kimi", "grok", "sol", "fable"]
-        opp_colors = ["#E11D48", "#16A34A", "#D97706", "#7C3AED", "#0891B2", "#DB2777", "#4F46E5"]
-        for s in range(1, pc):
-            bname, bcode = smoke_items[(s - 1) % len(smoke_items)]
-            _, _, norm_b, lang_b = validate_submission_artifact(bcode, manifest=ver.manifest)
-            participants.append(
-                {
-                    "seat": s,
-                    "name": f"Baseline:{bname}",
-                    "code": norm_b or bcode,
-                    "language": lang_b,
-                    "voxel_slug": opp_voxels[(s - 1) % len(opp_voxels)],
-                    "color": opp_colors[(s - 1) % len(opp_colors)],
-                }
-            )
-
-        out = run_arena_match(
-            manifest=ver.manifest,
-            mode_key=mode_key,
-            map_name=map_name,
-            seed=seed,
-            participants=participants,
-            builtin_referee_path=ver.builtin_referee_path,
-            referee_code=ver.referee_code,
-            package_files=ver.package_files or {},
-            compiled_engine_path=ver.compiled_engine_dir or "",
-            record_replay=True,
-        )
-        my_diag = out["diagnostics"][0]
-        passed = not my_diag["crashed"]
-
+        out = run_practice_case(ver, candidate, case, record_replay=True)
+        row = practice_result(case, out)
         return Response(
             {
-                "passed": passed,
-                "mode_key": mode_key,
-                "map_name": map_name,
-                "seed": seed,
-                "elapsed_ms": out["elapsed_ms"],
-                "your_seat": 0,
-                "your_rank": out["result"]["ranks"][0] if out["result"].get("ranks") else None,
-                "your_score": out["result"]["scores"][0] if out["result"].get("scores") else None,
-                "summary": out["result"].get("summary", ""),
-                "diagnostics": my_diag,
+                **row,
+                "passed": not row["diagnostics"]["crashed"],
                 "result": out["result"],
-                "_next": {
-                    "submit_when_ready": f"POST /api/v1/arenas/{slug}/submissions",
-                },
+                "_next": {"submit_when_ready": f"POST /api/v1/arenas/{slug}/submissions"},
             }
         )
 
@@ -305,7 +292,7 @@ class SubmissionListCreateView(APIView):
             )
 
         # Quick 1-match smoke verification against baseline before accepting
-        smoke_items = list((ver.smoke_bots or {}).items()) or [("baseline", ver.starter_code)]
+        smoke_items = list(ver.ordered_smoke_bots().items()) or [("baseline", ver.starter_code)]
         first_mode = ver.manifest["modes"][0]
         pc = int(first_mode["player_count"])
         map_name = normalize_mode_scenarios(first_mode)[0]["key"]

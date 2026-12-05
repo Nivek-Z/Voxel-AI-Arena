@@ -44,7 +44,7 @@ class Command(BaseCommand):
                 "version_number": ver.version_number,
                 "builtin_referee_path": ver.builtin_referee_path or "",
                 "manifest": ver.manifest or {},
-                "smoke_bots": ver.smoke_bots or {},
+                "smoke_bots": ver.ordered_smoke_bots(),
             }
             (out_dir / "arena.json").write_text(
                 json.dumps(meta, ensure_ascii=False, indent=2),

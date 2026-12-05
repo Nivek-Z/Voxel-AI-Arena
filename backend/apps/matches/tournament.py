@@ -7,7 +7,7 @@ Works for ANY current or future AI-authored arena without game-specific hardcodi
   exact match counts, per-model fairness balance, and estimated runtime BEFORE starting.
 - Executes tournaments asynchronously via a multi-core ThreadPoolExecutor (since every bot
   runs in an isolated OS child process, threads achieve genuine multi-core parallelism!),
-  serializes SQLite persistence cleanly, supports safe Cancel (leaving previous leaderboard
+  serializes database writes, supports safe Cancel (leaving previous leaderboard
   100% intact!), and atomically promotes the new TournamentRun upon completion.
 """
 import itertools
@@ -17,43 +17,18 @@ import threading
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from typing import Any, Dict, List, Optional, Tuple
 
-from django.db import close_old_connections, transaction
+from django.db import connections, transaction
 from django.utils import timezone
 
 from apps.arenas.models import Arena, ArenaVersion
 from apps.matches.models import BenchmarkEntry, LeaderboardSnapshot, Match, MatchParticipant, TournamentRun
 from apps.matches.services import SEAT_COLORS, recompute_leaderboard
+from engine.practice import normalize_mode_scenarios
 from engine.runner import run_arena_match, save_replay_gz
 
 _DB_WRITE_LOCK = threading.Lock()
 _CANCEL_FLAGS: Dict[int, threading.Event] = {}
 _CANCEL_LOCK = threading.Lock()
-
-
-def normalize_mode_scenarios(mode_cfg: Dict[str, Any]) -> List[Dict[str, str]]:
-    """Normalize an arena mode's `scenarios` or legacy `maps` list into uniform descriptors."""
-    raw = mode_cfg.get("scenarios")
-    if isinstance(raw, list) and raw:
-        out = []
-        for item in raw:
-            if isinstance(item, dict) and item.get("key"):
-                out.append(
-                    {
-                        "key": str(item["key"]),
-                        "label": str(item.get("label") or item["key"]),
-                        "group": str(item.get("group") or "default"),
-                    }
-                )
-            elif isinstance(item, str):
-                out.append({"key": item, "label": item, "group": "default"})
-        if out:
-            return out
-
-    maps = mode_cfg.get("maps")
-    if isinstance(maps, list) and maps:
-        return [{"key": str(m), "label": str(m), "group": "default"} for m in maps]
-
-    return [{"key": "default", "label": "默认场景", "group": "default"}]
 
 
 def build_arena_tournament_schema(arena: Arena) -> Dict[str, Any]:
@@ -128,6 +103,7 @@ def build_arena_tournament_schema(arena: Arena) -> Dict[str, Any]:
     )
     elapsed_vals = [int((rd or {}).get("elapsed_ms", 0)) for rd in recent if (rd or {}).get("elapsed_ms")]
     avg_match_ms = int(sum(elapsed_vals) / len(elapsed_vals)) if elapsed_vals else 180
+    max_workers = min(16, max(1, os.cpu_count() or 2))
 
     return {
         "arena_slug": arena.slug,
@@ -136,8 +112,13 @@ def build_arena_tournament_schema(arena: Arena) -> Dict[str, Any]:
         "stochasticity": stochasticity,
         "description": policy.get("description", ""),
         "active_roster_count": active_count,
-        "recommended_workers": min(4, max(1, os.cpu_count() or 2)),
+        "recommended_workers": min(8, max_workers),
+        "max_workers": max_workers,
         "avg_match_ms": avg_match_ms,
+        "practice_kit_url": (
+            f"/api/v1/arenas/{arena.slug}/practice-kit.zip"
+            if manifest.get("practice", {}).get("public_files") else None
+        ),
         "modes": mode_schemas,
     }
 
@@ -336,7 +317,7 @@ def plan_benchmark_tournament(
         if mode_matches > 0:
             per_mode_counts[mkey] = mode_matches
 
-    workers = max(1, min(6, int(options.get("workers", schema["recommended_workers"]))))
+    workers = max(1, min(schema["max_workers"], int(options.get("workers", schema["recommended_workers"]))))
     resolved_config["workers"] = workers
     est_sec = round(len(schedule) * schema["avg_match_ms"] / 1000.0 / max(1, min(workers, max(1, len(schedule)))), 1)
 
@@ -420,8 +401,14 @@ def _run_one_scheduled_item(
     }
 
 
-def _execute_tournament_run_body(run_id: int, schedule: List[Dict[str, Any]], active_entries: List[BenchmarkEntry], workers: int):
-    close_old_connections()
+def _execute_tournament_run_body(
+    run_id: int,
+    schedule: List[Dict[str, Any]],
+    active_entries: List[BenchmarkEntry],
+    workers: int,
+    *,
+    background: bool = False,
+):
     cancel_evt = _CANCEL_FLAGS.get(run_id)
     try:
         run = TournamentRun.objects.select_related("arena", "arena_version", "created_by").get(pk=run_id)
@@ -477,7 +464,7 @@ def _execute_tournament_run_body(run_id: int, schedule: List[Dict[str, Any]], ac
                         res = out["result"]
                         seats: List[BenchmarkEntry] = item["seats"]
 
-                        # Persist match under SQLite write lock (excluded until tournament commits cleanly!)
+                        # Serialize match writes; exclude results until the tournament commits.
                         with _DB_WRITE_LOCK:
                             with transaction.atomic():
                                 match = Match.objects.create(
@@ -600,7 +587,8 @@ def _execute_tournament_run_body(run_id: int, schedule: List[Dict[str, Any]], ac
     finally:
         with _CANCEL_LOCK:
             _CANCEL_FLAGS.pop(run_id, None)
-        close_old_connections()
+        if background:
+            connections.close_all()
 
 
 def start_benchmark_tournament(
@@ -649,10 +637,11 @@ def start_benchmark_tournament(
         t = threading.Thread(
             target=_execute_tournament_run_body,
             args=(run.pk, schedule, active_entries, plan["workers"]),
+            kwargs={"background": True},
             name=f"tournament_run_{run.pk}",
             daemon=True,
         )
-        t.start()
+        transaction.on_commit(t.start)
 
     return run
 

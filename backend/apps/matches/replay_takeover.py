@@ -17,8 +17,10 @@ logger = logging.getLogger(__name__)
 IDLE_TIMEOUT = 45
 MAX_LIFETIME = 300
 MAX_SESSIONS = 4
+BOOMERANG_REFEREE = "engine.builtin_arenas.boomerang.referee:BoomerangReferee"
 SUPPORTED_ARENAS = {
-    "boomerang": "engine.builtin_arenas.boomerang.referee:BoomerangReferee",
+    "boomerang": BOOMERANG_REFEREE,
+    "boomerang-reference": BOOMERANG_REFEREE,
     "pixel-snake": "",
 }
 
@@ -75,7 +77,12 @@ def takeover_options(match, participants):
         {"seat": p.seat, "name": p.display_name, "color": p.color}
         for p in participants if not (missing - {p.seat})
     ]
-    return {"arena": arena.slug, "seats": seats} if seats else None
+    if not seats:
+        return None
+    options = {"arena": arena.slug, "seats": seats}
+    if arena.slug == "boomerang-reference":
+        options["aim_mode"] = "pointer"
+    return options
 
 
 def _line_input(arena, data):
@@ -188,8 +195,9 @@ def start_takeover(match, user, data):
     if seat not in choices:
         raise ValidationError({"error": "请选择一个可接手的席位。"})
 
+    is_boomerang = SUPPORTED_ARENAS[match.arena.slug] == BOOMERANG_REFEREE
     character = None
-    if data.get("character_slug") and match.arena.slug == "boomerang":
+    if data.get("character_slug") and is_boomerang:
         character = AICharacter.objects.select_related("voxel_asset").filter(
             owner=user, slug=data["character_slug"],
         ).first()
@@ -227,7 +235,7 @@ def start_takeover(match, user, data):
     initial = session.open()
     setup = initial["setup"]
     voxel_models = {}
-    if match.arena.slug == "boomerang":
+    if is_boomerang:
         slugs = {p["voxel_slug"] for p in roster}
         voxel_models = dict(VoxelAsset.objects.filter(slug__in=slugs).values_list("slug", "voxel_data"))
     return {

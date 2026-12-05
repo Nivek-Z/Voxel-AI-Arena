@@ -24,16 +24,18 @@ import hashlib
 import json
 import os
 import re
-import selectors
 import shutil
 import subprocess
 import tempfile
 import textwrap
 import time
 from pathlib import Path
+from threading import Thread
 from typing import Any, Dict, List, Optional, Tuple
 
 from django.conf import settings
+
+from engine.pipe_reader import TimedPipeReader, TimedPipeWriter
 
 SAFE_BOT_IMPORTS = {
     "abc",
@@ -632,6 +634,11 @@ def compile_cpp_sources(
 
     target_dir = Path(cache_dir or getattr(settings, "COMPILED_BOTS_DIR", Path(settings.MEDIA_ROOT) / "compiled_bots"))
     target_dir.mkdir(parents=True, exist_ok=True)
+    if os.name == "nt" and output_name:
+        # Windows locks a running executable. Compile a changed engine to a
+        # different path while any matches using the previous binary finish.
+        stem, suffix = os.path.splitext(output_name)
+        output_name = f"{stem}_{digest}{suffix}"
     bin_path = target_dir / (output_name or f"bot_{digest}.bin")
     if bin_path.exists() and os.access(bin_path, os.X_OK):
         return True, str(bin_path), ""
@@ -645,6 +652,10 @@ def compile_cpp_sources(
 
         tmp_out = Path(tmpdir) / "compiled.bin"
         cmd = [cxx, f"-std={eff_std}", eff_opt, *eff_extra, "-pipe"]
+        compile_env = {"PATH": os.environ.get("PATH", "/usr/bin:/bin"), "LANG": "C.UTF-8", "TMPDIR": tmpdir}
+        if os.name == "nt":
+            cmd.append("-static")
+            compile_env.update(SystemRoot=os.environ["SystemRoot"], TMP=tmpdir, TEMP=tmpdir)
         for inc in rel_includes:
             inc_abs = tmpdir if inc == "." else str(Path(tmpdir) / inc)
             cmd.extend(["-I", inc_abs])
@@ -657,7 +668,7 @@ def compile_cpp_sources(
             capture_output=True,
             text=True,
             timeout=timeout_sec,
-            env={"PATH": os.environ.get("PATH", "/usr/bin:/bin"), "LANG": "C.UTF-8", "TMPDIR": tmpdir},
+            env=compile_env,
         )
         if proc.returncode != 0:
             err_tail = "\n".join((proc.stderr or proc.stdout or "Compilation failed").splitlines()[-25:])
@@ -667,7 +678,13 @@ def compile_cpp_sources(
         staged = target_dir / f".tmp_{digest}_{os.getpid()}_{time.time_ns()}.bin"
         shutil.copy2(tmp_out, staged)
         os.chmod(staged, 0o755)
-        os.replace(staged, bin_path)
+        try:
+            os.replace(staged, bin_path)
+        except PermissionError:
+            if os.name != "nt" or not bin_path.is_file():
+                raise
+        finally:
+            staged.unlink(missing_ok=True)
         return True, str(bin_path), ""
     except subprocess.TimeoutExpired:
         return False, "", f"C++ compilation timed out after {timeout_sec}s."
@@ -740,6 +757,9 @@ def compile_arena_native_engine(version) -> Tuple[bool, str, str]:
 
 
 def _apply_posix_rlimits(cpu_sec: int = 15, nofile: int = 64):
+    if os.name != "posix":
+        return None
+
     def _fn():
         try:
             import resource as _res
@@ -827,10 +847,12 @@ class BotProcess:
         self.first_step_timeout_ms = first_step_timeout_ms
         self.tmpdir: Optional[str] = None
         self.proc: Optional[subprocess.Popen] = None
-        self.selector: Optional[selectors.DefaultSelector] = None
+        self.stdout_reader: Optional[TimedPipeReader] = None
+        self.stdin_writer: Optional[TimedPipeWriter] = None
+        self.stderr_thread: Optional[Thread] = None
         self.alive = False
         self.buf = b""
-        self.stderr_tail: List[str] = []
+        self._stderr_buffer = b""
         self.timeouts = 0
         self.crashed = False
         self.error_reason = ""
@@ -843,6 +865,8 @@ class BotProcess:
             "PYTHONDONTWRITEBYTECODE": "1",
             "LANG": "C.UTF-8",
         }
+        if os.name == "nt":
+            clean_env["SystemRoot"] = os.environ["SystemRoot"]
         preexec = None
 
         if self.language == "cpp":
@@ -941,7 +965,7 @@ class BotProcess:
                 ]
             else:
                 py_bin = getattr(settings, "SANDBOX_PYTHON", "python3")
-                cmd = [py_bin, "-I", "-u", boot_path, bot_path]
+                cmd = [py_bin, "-I", "-X", "utf8", "-u", boot_path, bot_path]
 
         try:
             self.proc = subprocess.Popen(
@@ -954,9 +978,13 @@ class BotProcess:
                 bufsize=0,
                 preexec_fn=preexec,
             )
-            self.selector = selectors.DefaultSelector()
-            assert self.proc.stdout is not None
-            self.selector.register(self.proc.stdout, selectors.EVENT_READ)
+            assert self.proc.stdin is not None and self.proc.stdout is not None and self.proc.stderr is not None
+            self.stdout_reader = TimedPipeReader(self.proc.stdout)
+            self.stdin_writer = TimedPipeWriter(self.proc.stdin)
+            stderr_thread = Thread(target=self._drain_stderr, args=(self.proc.stderr.fileno(),),
+                                        daemon=True, name="bot-stderr")
+            stderr_thread.start()
+            self.stderr_thread = stderr_thread
             self.alive = True
             return True
         except Exception as e:
@@ -965,20 +993,36 @@ class BotProcess:
             self.close()
             return False
 
-    def send(self, payload: str) -> bool:
-        if not self.alive or not self.proc or not self.proc.stdin:
-            return False
+    def _drain_stderr(self, fd: int):
         try:
-            self.proc.stdin.write(payload.encode("utf-8"))
-            self.proc.stdin.flush()
+            while chunk := os.read(fd, 4096):
+                self._stderr_buffer = (self._stderr_buffer + chunk)[-8192:]
+        except OSError:
+            pass
+
+    @property
+    def stderr_tail(self) -> List[str]:
+        return self._stderr_buffer.decode("utf-8", errors="replace").strip().splitlines()[-10:]
+
+    def send(self, payload: str) -> bool:
+        if not self.alive or self.stdin_writer is None:
+            return False
+        timeout = self.first_step_timeout_ms if self.step_count == 0 else self.step_timeout_ms
+        try:
+            self.stdin_writer.write(payload.encode("utf-8"), timeout / 1000.0)
             return True
-        except (BrokenPipeError, OSError):
+        except TimeoutError:
+            self.timeouts += 1
+            self._mark_crashed("Bot stopped reading stdin")
+            self.close()
+            return False
+        except OSError:
             self._mark_crashed("Bot closed stdin / crashed")
             return False
 
     def read_line(self, timeout_ms: Optional[int] = None) -> Tuple[Optional[str], bool]:
         """Read one non-empty line within timeout_ms. Returns `(line_or_None, timed_out)`."""
-        if not self.alive or not self.proc or not self.selector or not self.proc.stdout:
+        if not self.alive or self.stdout_reader is None:
             return None, False
 
         if timeout_ms is None:
@@ -986,7 +1030,6 @@ class BotProcess:
         self.step_count += 1
 
         deadline = time.monotonic() + (timeout_ms / 1000.0)
-        fd = self.proc.stdout.fileno()
 
         while True:
             while b"\n" in self.buf:
@@ -1004,12 +1047,11 @@ class BotProcess:
                 self.timeouts += 1
                 return None, True
 
-            events = self.selector.select(timeout=remaining)
-            if not events:
+            chunk = self.stdout_reader.read(8192, remaining)
+            if chunk is None:
                 self.timeouts += 1
                 return None, True
 
-            chunk = os.read(fd, 8192)
             if not chunk:
                 self._mark_crashed("Bot exited unexpectedly (EOF)")
                 return None, False
@@ -1024,7 +1066,7 @@ class BotProcess:
         """Read multi-line response until a line equals `end_marker` (excluded from returned text).
         Returns `(joined_lines_or_None, timed_out)`.
         """
-        if not self.alive or not self.proc or not self.selector or not self.proc.stdout:
+        if not self.alive or self.stdout_reader is None:
             return None, False
 
         if timeout_ms is None:
@@ -1032,7 +1074,6 @@ class BotProcess:
         self.step_count += 1
 
         deadline = time.monotonic() + (timeout_ms / 1000.0)
-        fd = self.proc.stdout.fileno()
         collected: List[str] = []
         total_bytes = 0
         marker = str(end_marker)
@@ -1054,12 +1095,11 @@ class BotProcess:
                 self.timeouts += 1
                 return None, True
 
-            events = self.selector.select(timeout=remaining)
-            if not events:
+            chunk = self.stdout_reader.read(8192, remaining)
+            if chunk is None:
                 self.timeouts += 1
                 return None, True
 
-            chunk = os.read(fd, 8192)
             if not chunk:
                 self._mark_crashed("Bot exited unexpectedly (EOF)")
                 return None, False
@@ -1068,34 +1108,20 @@ class BotProcess:
     def _mark_crashed(self, reason: str):
         self.alive = False
         self.crashed = True
-        self.error_reason = reason
-        self._capture_stderr()
-
-    def _capture_stderr(self):
-        if self.proc and self.proc.stderr:
-            try:
-                if self.proc.poll() is not None:
-                    err = self.proc.stderr.read().decode("utf-8", errors="replace").strip()
-                    if err:
-                        self.stderr_tail = err.splitlines()[-10:]
-                        self.error_reason = f"{self.error_reason}: {self.stderr_tail[-1]}"
-            except Exception:
-                pass
+        if self.proc and self.proc.poll() is not None and self.stderr_thread is not None:
+            self.stderr_thread.join(timeout=0.05)
+        tail = self.stderr_tail
+        self.error_reason = f"{reason}: {tail[-1]}" if tail else reason
 
     def close(self):
         self.alive = False
-        if self.selector:
+        if self.stdout_reader is not None:
             try:
-                self.selector.close()
+                self.stdout_reader.close()
             except Exception:
                 pass
-            self.selector = None
+            self.stdout_reader = None
         if self.proc:
-            try:
-                if self.proc.stdin:
-                    self.proc.stdin.close()
-            except Exception:
-                pass
             try:
                 if self.proc.poll() is None:
                     self.proc.terminate()
@@ -1104,10 +1130,15 @@ class BotProcess:
                     except subprocess.TimeoutExpired:
                         self.proc.kill()
                         self.proc.wait(timeout=0.3)
-                self._capture_stderr()
             except Exception:
                 pass
-            for pipe in (self.proc.stdout, self.proc.stderr):
+            if self.stdin_writer is not None:
+                self.stdin_writer.close()
+                self.stdin_writer = None
+            if self.stderr_thread is not None:
+                self.stderr_thread.join(timeout=0.3)
+                self.stderr_thread = None
+            for pipe in (self.proc.stdin, self.proc.stdout, self.proc.stderr):
                 if pipe:
                     try:
                         pipe.close()
@@ -1179,7 +1210,7 @@ class NativeSession:
         self._timeout_sec = max(1.0, min(float(timeout_sec), 180.0))
         self._tmpdir: Optional[str] = None
         self._proc: Optional[subprocess.Popen] = None
-        self._selector: Optional[selectors.DefaultSelector] = None
+        self._stdout_reader: Optional[TimedPipeReader] = None
         self._buf = b""
         self._t0 = 0.0
         self.alive = False
@@ -1205,9 +1236,8 @@ class NativeSession:
                 bufsize=0,
                 preexec_fn=_apply_posix_rlimits(int(self._timeout_sec) + 5, 64),
             )
-            self._selector = selectors.DefaultSelector()
             assert self._proc.stdout is not None
-            self._selector.register(self._proc.stdout, selectors.EVENT_READ)
+            self._stdout_reader = TimedPipeReader(self._proc.stdout)
             self.alive = True
             return True
         except Exception as e:
@@ -1235,11 +1265,10 @@ class NativeSession:
 
     def _read_raw_line(self, timeout_ms: int = 5000) -> Tuple[Optional[str], bool]:
         """Read next raw line (preserving empty lines, stripping trailing \\r\\n). Returns `(line_or_None, timed_out)`."""
-        if not self._proc or not self._selector or not self._proc.stdout:
+        if self._stdout_reader is None:
             return None, False
 
         deadline = time.monotonic() + max(0.01, timeout_ms / 1000.0)
-        fd = self._proc.stdout.fileno()
 
         while True:
             if b"\n" in self._buf:
@@ -1254,11 +1283,9 @@ class NativeSession:
             if remaining <= 0:
                 return None, True
 
-            events = self._selector.select(timeout=remaining)
-            if not events:
+            chunk = self._stdout_reader.read(16384, remaining)
+            if chunk is None:
                 return None, True
-
-            chunk = os.read(fd, 16384)
             if not chunk:
                 self.alive = False
                 if self._buf:
@@ -1328,12 +1355,12 @@ class NativeSession:
 
     def close(self) -> None:
         self.alive = False
-        if self._selector:
+        if self._stdout_reader is not None:
             try:
-                self._selector.close()
+                self._stdout_reader.close()
             except Exception:
                 pass
-            self._selector = None
+            self._stdout_reader = None
         if self._proc:
             try:
                 if self._proc.stdin:

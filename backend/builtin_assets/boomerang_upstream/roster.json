@@ -1,0 +1,98 @@
+{
+  "source": "https://github.com/chen-006/meow-ai-arena",
+  "episode": 11,
+  "revision": "988f5b8718d7d1a9e56e7b54417e04721f5acdac",
+  "players": [
+    {
+      "id": "gpt-6.2-astra",
+      "model": "GPT-6.2 Astra",
+      "harness": "Codex",
+      "voxel": "astra",
+      "path": "bots/gpt-6.2-astra/player.cpp"
+    },
+    {
+      "id": "claude-fable-5.2",
+      "model": "Claude Fable 5.2",
+      "harness": "Claude Code",
+      "voxel": "fable",
+      "path": "bots/claude-fable-5.2/player.cpp"
+    },
+    {
+      "id": "claude-opus-5.5",
+      "model": "Claude Opus 5.5",
+      "harness": "Claude Code",
+      "voxel": "opus",
+      "path": "bots/claude-opus-5.5/player.cpp"
+    },
+    {
+      "id": "gemini-4-carbon",
+      "model": "Gemini 4 Carbon",
+      "harness": "Antigravity",
+      "voxel": "gemini",
+      "path": "bots/gemini-4-carbon/player.cpp"
+    },
+    {
+      "id": "gpt-6.2-sol",
+      "model": "GPT-6.2 Sol",
+      "harness": "Codex",
+      "voxel": "sol",
+      "path": "bots/gpt-6.2-sol/player.cpp"
+    },
+    {
+      "id": "gemini-4-hydrogen",
+      "model": "Gemini 4 Hydrogen",
+      "harness": "Antigravity",
+      "voxel": "gemini_s",
+      "path": "bots/gemini-4-hydrogen/player.cpp"
+    },
+    {
+      "id": "grok-4.7",
+      "model": "Grok 4.7",
+      "harness": "Grok Build",
+      "voxel": "grok",
+      "path": "bots/grok-4.7/player.cpp"
+    },
+    {
+      "id": "glm-5.3",
+      "model": "GLM 5.3",
+      "harness": "OpenCode",
+      "voxel": "glm",
+      "path": "bots/glm-5.3/player.cpp"
+    },
+    {
+      "id": "deepseek-v4.1-flash",
+      "model": "DeepSeek-V4.1-Flash",
+      "harness": "dsh",
+      "voxel": "deepseek",
+      "path": "bots/deepseek-v4.1-flash/player.cpp"
+    },
+    {
+      "id": "kimi-k3.1-pro",
+      "model": "Kimi K3.1 Pro",
+      "harness": "Kimi Code",
+      "voxel": "kimi",
+      "path": "bots/kimi-k3.1-pro/player.cpp"
+    },
+    {
+      "id": "qwen4-max",
+      "model": "Qwen4-Max",
+      "harness": "Qoder",
+      "voxel": "qwen",
+      "path": "bots/qwen4-max/player.cpp"
+    },
+    {
+      "id": "mimo-v2.6-pro",
+      "model": "MiMo V2.6 Pro",
+      "harness": "OpenCode",
+      "voxel": "mimo",
+      "path": "bots/mimo-v2.6-pro/player.cpp"
+    },
+    {
+      "id": "doubao-seed-evolving",
+      "model": "Seed-Evolving",
+      "harness": "OpenCode",
+      "voxel": "doubao",
+      "path": "bots/doubao-seed-evolving/player.cpp"
+    }
+  ]
+}

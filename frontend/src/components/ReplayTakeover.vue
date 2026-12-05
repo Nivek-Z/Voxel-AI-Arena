@@ -40,16 +40,20 @@
         <span v-if="result?.ranks?.[session.seat]"> · 第 {{ result.ranks[session.seat] }} 名</span>
       </div>
       <p class="takeover-hint">
-        {{ isSnake ? '方向键或 WASD 转向。蛇头有白点的是你。' : '方向键或 WASD 移动并瞄准，J 投掷，K 近战，空格冲刺，E 召回。' }}
+        {{ controlsHint }}
       </p>
       <div
         ref="playArea"
         class="takeover-play-area"
+        :class="{ 'takeover-play-area--pointer': pointerAiming }"
         tabindex="0"
         aria-label="游戏操作区"
         @keydown="onKeyDown"
         @keyup="onKeyUp"
         @blur="clearInput"
+        @pointermove="updatePointerAim"
+        @pointerleave="pointerAim = null"
+        @pointerdown="onPointerDown"
       >
         <SnakeExperienceBoard
           v-if="isSnake && frame"
@@ -58,7 +62,14 @@
           :colors="snakeColors"
           :frame="frame"
         />
-        <VoxelReplayTheater v-else-if="liveReplay" :replay="liveReplay" :voxel-models="session.voxel_models" live />
+        <VoxelReplayTheater
+          v-else-if="liveReplay"
+          ref="theater"
+          :replay="liveReplay"
+          :voxel-models="session.voxel_models"
+          :aim-guide="aimGuide"
+          live
+        />
       </div>
     </template>
   </section>
@@ -67,15 +78,26 @@
 <script setup lang="ts">
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, shallowRef, watch } from "vue";
 import { apiRequest, authState } from "../lib/api";
+import { throwAim, type GroundPoint } from "../lib/boomerangAim";
 import VoxelReplayTheater from "./VoxelReplayTheater.vue";
 import SnakeExperienceBoard from "./SnakeExperienceBoard.vue";
 
 const props = defineProps<{
   matchId: number;
-  options: { arena: "boomerang" | "pixel-snake"; seats: { seat: number; name: string; color: string }[] };
+  options: {
+    arena: "boomerang" | "boomerang-reference" | "pixel-snake";
+    aim_mode?: "pointer";
+    seats: { seat: number; name: string; color: string }[];
+  };
 }>();
 const emit = defineEmits<{ active: [value: boolean] }>();
 const isSnake = computed(() => props.options.arena === "pixel-snake");
+const pointerAiming = computed(() => props.options.aim_mode === "pointer");
+const controlsHint = computed(() => {
+  if (isSnake.value) return "方向键或 WASD 转向。蛇头有白点的是你。";
+  if (pointerAiming.value) return "方向键或 WASD 移动。移动鼠标瞄准，左键或 J 投掷，K 近战，空格冲刺，E 召回。";
+  return "方向键或 WASD 移动并瞄准，J 投掷，K 近战，空格冲刺，E 召回。";
+});
 const seat = ref(props.options.seats[0].seat);
 const characterSlug = ref("");
 const characterChoices = ref<{ slug: string; name: string }[]>([]);
@@ -88,6 +110,14 @@ const session = shallowRef<any>(null);
 const frame = shallowRef<any>(null);
 const liveReplay = ref<any>(null);
 const playArea = ref<HTMLDivElement | null>(null);
+const theater = ref<InstanceType<typeof VoxelReplayTheater> | null>(null);
+const pointerAim = shallowRef<GroundPoint | null>(null);
+const aimGuide = computed(() => {
+  if (!pointerAiming.value) return undefined;
+  return session.value && pointerAim.value && !finished.value
+    ? { seat: session.value.seat, target: pointerAim.value }
+    : null;
+});
 const snakeColors = ["#2559B8", "#BD304B", "#24835C", "#9A6317"];
 
 const directions = new Map([
@@ -98,6 +128,7 @@ const actions = new Map([["j", 1], ["k", 2], [" ", 3], ["e", 4]]);
 const keys = new Set<string>();
 let pendingDirection = "";
 let pendingAction = 0;
+let pendingThrowTarget: GroundPoint | null = null;
 let tappedDirection = "";
 let aimX = 1000;
 let aimY = 0;
@@ -123,6 +154,7 @@ function clearInput() {
   keys.clear();
   pendingDirection = "";
   pendingAction = 0;
+  pendingThrowTarget = null;
   tappedDirection = "";
 }
 
@@ -138,7 +170,29 @@ function onKeyDown(event: KeyboardEvent) {
     if (isSnake.value) pendingDirection = direction;
     else tappedDirection = direction;
   }
-  if (action) pendingAction = action;
+  if (action === 1 && pointerAiming.value) queueThrow(pointerAim.value);
+  else if (action) pendingAction = action;
+}
+
+function updatePointerAim(event: PointerEvent) {
+  if (pointerAiming.value) {
+    pointerAim.value = theater.value?.groundPointAt(event.clientX, event.clientY) ?? null;
+  }
+}
+
+function queueThrow(target: GroundPoint | null) {
+  if (!target) return;
+  pendingThrowTarget = target;
+  pendingAction = 1;
+}
+
+function onPointerDown(event: PointerEvent) {
+  if (!pointerAiming.value || event.button !== 0) return;
+  updatePointerAim(event);
+  if (!pointerAim.value) return;
+  event.preventDefault();
+  playArea.value?.focus({ preventScroll: true });
+  if (!paused.value && !finished.value && !error.value) queueThrow(pointerAim.value);
 }
 
 function onKeyUp(event: KeyboardEvent) {
@@ -158,7 +212,15 @@ function readInput() {
   const y = (Number(movement.has("D")) - Number(movement.has("U"))) * 1000;
   if (x || y) [aimX, aimY] = [x, y];
   const action = pendingAction;
+  const target = pendingThrowTarget;
   pendingAction = 0;
+  pendingThrowTarget = null;
+  if (action === 1 && pointerAiming.value) {
+    const player = frame.value?.actors?.find((actor: { seat: number }) => actor.seat === session.value?.seat);
+    const aim = player?.alive && target ? throwAim(player, target) : null;
+    if (aim) return { x, y, action, ...aim };
+    return { x, y, action: 0, aim_x: aimX, aim_y: aimY };
+  }
   return { x, y, action, aim_x: aimX, aim_y: aimY };
 }
 
@@ -228,6 +290,7 @@ async function start() {
     frame.value = opened.frame;
     aimX = 1000;
     aimY = 0;
+    pointerAim.value = null;
     finished.value = false;
     result.value = null;
     paused.value = true;
@@ -250,6 +313,7 @@ function exit() {
   session.value = null;
   frame.value = null;
   liveReplay.value = null;
+  pointerAim.value = null;
   error.value = "";
   emit("active", false);
 }
@@ -278,6 +342,7 @@ onBeforeUnmount(() => {
 .takeover-field .select { width: auto; min-width: 140px; max-width: 240px; }
 .takeover-hint { color: var(--text-secondary); font-size: 13px; margin: 8px 0 0; }
 .takeover-play-area { margin-top: 12px; border-radius: 10px; }
+.takeover-play-area--pointer { cursor: crosshair; }
 .takeover-play-area:focus-visible { outline: 2px solid var(--accent); outline-offset: 4px; }
 .takeover .banner { margin-top: 12px; }
 </style>

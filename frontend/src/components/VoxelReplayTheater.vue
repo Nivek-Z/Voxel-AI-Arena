@@ -78,6 +78,7 @@ import { computed, onBeforeUnmount, onMounted, ref, watch } from "vue";
 import * as THREE from "three";
 import { OrbitControls } from "three/examples/jsm/controls/OrbitControls.js";
 import { RoomEnvironment } from "three/examples/jsm/environments/RoomEnvironment.js";
+import { pointerOnGround, type GroundPoint } from "../lib/boomerangAim";
 import {
   buildPropMesh,
   buildVoxelAvatar,
@@ -89,6 +90,7 @@ const props = defineProps<{
   replay: any;
   voxelModels: Record<string, VoxelModelData>;
   live?: boolean;
+  aimGuide?: { seat: number; target: GroundPoint } | null;
 }>();
 
 const emit = defineEmits<{
@@ -113,6 +115,8 @@ let renderer: THREE.WebGLRenderer | null = null;
 let scene: THREE.Scene | null = null;
 let camera: THREE.PerspectiveCamera | null = null;
 let controls: OrbitControls | null = null;
+let aimArrow: THREE.ArrowHelper | null = null;
+const aimDirection = new THREE.Vector3();
 let rafId = 0;
 let playhead = 0;
 let lastTimestamp = 0;
@@ -521,6 +525,25 @@ function renderFrameAt(head: number, elapsedSec: number) {
     entry.ring.visible = Boolean(a0.alive);
   }
 
+  if (aimArrow) {
+    aimArrow.visible = false;
+    const guide = props.aimGuide;
+    const actor = guide && avatarMap.get(guide.seat);
+    if (guide && actor?.ring.visible) {
+      const position = actor.rig.root.position;
+      aimDirection.set(guide.target.x - position.x, 0, guide.target.z - position.z);
+      const distance = aimDirection.length();
+      if (distance > 0.2) {
+        aimArrow.visible = true;
+        aimArrow.position.copy(actor.ring.position);
+        aimArrow.position.y += 0.06;
+        aimArrow.setDirection(aimDirection.multiplyScalar(1 / distance));
+        const length = Math.min(distance, 3);
+        aimArrow.setLength(length, Math.min(0.25, length * 0.3), 0.18);
+      }
+    }
+  }
+
   // 3. Interpolate generic props (boomerangs, bombs, balls, flags...)
   const props1ById = new Map<string, any>();
   for (const p of f1.props || []) props1ById.set(p.id, p);
@@ -764,7 +787,11 @@ function onScrub(e: Event) {
   seekTo(Number((e.target as HTMLInputElement).value));
 }
 
-defineExpose({ seekTo });
+function groundPointAt(clientX: number, clientY: number) {
+  return camera && renderer ? pointerOnGround(camera, renderer.domElement.getBoundingClientRect(), clientX, clientY) : null;
+}
+
+defineExpose({ seekTo, groundPointAt });
 
 function initScene() {
   const el = canvasHost.value;
@@ -812,6 +839,15 @@ function initScene() {
   controls.maxPolarAngle = Math.PI * 0.56;
 
   buildWorld();
+  if (props.aimGuide !== undefined) {
+    aimArrow = new THREE.ArrowHelper(new THREE.Vector3(1, 0, 0), new THREE.Vector3(), 3, 0xffffff);
+    for (const material of [aimArrow.line.material, aimArrow.cone.material].flat()) {
+      material.depthTest = false;
+    }
+    aimArrow.line.renderOrder = aimArrow.cone.renderOrder = 10;
+    aimArrow.visible = false;
+    scene.add(aimArrow);
+  }
   const W = props.replay?.world?.width || 18;
   const D = props.replay?.world?.depth || 12;
   const scSpan = Math.max(W, D) * 0.85 + 6;
@@ -855,6 +891,8 @@ watch(() => props.replay, initScene);
 function disposeRenderer() {
   cancelAnimationFrame(rafId);
   controls?.dispose();
+  aimArrow?.dispose();
+  aimArrow = null;
   renderer?.dispose();
   renderer?.forceContextLoss();
 }
